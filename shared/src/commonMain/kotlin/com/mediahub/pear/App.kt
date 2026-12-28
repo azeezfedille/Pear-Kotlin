@@ -83,7 +83,7 @@ fun App(
         GlassStore(
             initialMode = when (DeviceProfile.tier) {
                 DeviceTier.Low -> GlassMode.Flat
-                DeviceTier.Mid -> GlassMode.Frosted
+                DeviceTier.Mid -> GlassMode.Flat
                 DeviceTier.High -> GlassMode.Glass
             },
             initialPerformance = if (DeviceProfile.tier == DeviceTier.High) GlassPerformance.Balanced else GlassPerformance.Performance,

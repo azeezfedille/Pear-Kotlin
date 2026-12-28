@@ -38,6 +38,8 @@ android {
         release {
             isMinifyEnabled = false
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+            // For testing speed on a real phone without the release keystore: -PdebugSign.
+            else if (project.hasProperty("debugSign")) signingConfig = signingConfigs.getByName("debug")
         }
     }
 

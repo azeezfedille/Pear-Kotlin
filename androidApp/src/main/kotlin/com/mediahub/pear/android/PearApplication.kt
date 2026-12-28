@@ -32,7 +32,7 @@ private const val MID_IMAGE_MAX_ENTRIES = 150
 /** The ImageMemoryCache default, used on High phones. Kept in step with it. */
 private const val HIGH_IMAGE_BUDGET_BYTES = 256L * 1024 * 1024
 
-class PearApplication : Application(), ComponentCallbacks2 {
+class PearApplication : Application() {
     /**
      * The one settings and secrets store for the whole app. It used to be made by each activity, so a configuration change
      * that recreated the activity built a second store. The activity reads this one (MainActivity.storage). It is built on
@@ -50,7 +50,6 @@ class PearApplication : Application(), ComponentCallbacks2 {
             DeviceTier.Mid -> ImageMemoryCache.configure(MID_IMAGE_BUDGET_BYTES, MID_IMAGE_MAX_ENTRIES)
             DeviceTier.High -> Unit
         }
-        registerComponentCallbacks(this)
         AndroidHost.attach(this)
         // The log and the crash briefing. Android has no window-close hook, so no session tracking; crash reports are still written.
         val logs = File(filesDir, "logs")
@@ -81,7 +80,10 @@ class PearApplication : Application(), ComponentCallbacks2 {
         return when {
             activityManager.isLowRamDevice || memory.totalMem < LOW_TIER_MAX_RAM_BYTES -> DeviceTier.Low
             memory.totalMem < MID_TIER_MAX_RAM_BYTES || Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> DeviceTier.Mid
-            else -> DeviceTier.High
+            // RAM says nothing about the GPU: budget phones ship with 8 GB and a weak one. High also needs the
+            // maker to declare an Android 12+ media performance class. Undeclared phones are treated as Mid.
+            Build.VERSION.MEDIA_PERFORMANCE_CLASS >= Build.VERSION_CODES.S -> DeviceTier.High
+            else -> DeviceTier.Mid
         }
     }
 

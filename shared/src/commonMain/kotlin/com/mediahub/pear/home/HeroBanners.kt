@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -156,7 +155,7 @@ private fun rememberTitleRatings(item: MetaPreview): List<MdbRating> {
 private fun HeroArt(
     url: String?,
     active: Boolean,
-    scroll: ScrollState?,
+    scroll: (() -> Int)?,
     fadeSides: Boolean,
     scrimStart: Float = 0.45f,
     scrimEnd: Float = 0.6f,
@@ -192,7 +191,7 @@ private fun HeroArt(
         val overscan = maxHeight * 0.125f
         Box(
             Modifier.fillMaxWidth().height(maxHeight * 1.25f).offset(y = -overscan).graphicsLayer {
-                translationY = min((scroll?.value ?: 0) * 0.5f, overscan.toPx())
+                translationY = min((scroll?.invoke() ?: 0) * 0.5f, overscan.toPx())
             },
         ) {
             RemoteImage(
@@ -341,7 +340,7 @@ fun HeroCarousel(
     items: List<MetaPreview>,
     onSelectTitle: (MetaPreview) -> Unit,
     modifier: Modifier = Modifier,
-    scroll: ScrollState? = null,
+    scroll: (() -> Int)? = null,
 ) {
     if (items.isEmpty()) return
     var expandedId by remember { mutableStateOf<String?>(null) }
@@ -415,7 +414,7 @@ fun WideHeroPanel(
     onSelectTitle: (MetaPreview) -> Unit,
     modifier: Modifier = Modifier,
     collapse: Float = 0f,
-    scroll: ScrollState? = null,
+    scroll: (() -> Int)? = null,
     /** How far the sidebar covers the panel's left edge. The panel starts under it; its text and dots keep their places. */
     inset: Dp = 0.dp,
 ) {

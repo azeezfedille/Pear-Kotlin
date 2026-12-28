@@ -58,7 +58,7 @@ jobs:
 
       - name: Build the debug APK
         if: github.ref_type != 'tag'
-        run: gradle :androidApp:assembleDebug --console=plain
+        run: gradle :androidApp:assembleDebug :androidApp:assembleRelease -PdebugSign --console=plain
 
       - name: Build the release APK
         if: github.ref_type == 'tag'

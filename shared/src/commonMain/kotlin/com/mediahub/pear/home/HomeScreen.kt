@@ -1,6 +1,11 @@
 package com.mediahub.pear.home
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
@@ -113,7 +118,7 @@ fun HomeScreen(
                                 items = model.hero,
                                 collapse = fold,
                                 onSelectTitle = { onSelectTitle(it, null, null) },
-                                scroll = scroll,
+                                scroll = { scroll.value },
                                 inset = inset,
                             )
                             HeroPhase.Loading -> HeroSkeleton(wide = true, inset = inset, collapse = fold)
@@ -132,7 +137,9 @@ fun HomeScreen(
                                     .padding(start = 14.dp, top = 18.dp, bottom = bottomInset + 40.dp),
                                 verticalArrangement = Arrangement.spacedBy(28.dp),
                             ) {
-                                FeedRows(model, onSelectTitle, onSeeAll)
+                                feedBlocks(model, onSelectTitle, onSeeAll).forEach { block ->
+                                    key(block.key) { block.content() }
+                                }
                             }
                         }
                     }
@@ -152,46 +159,46 @@ fun HomeScreen(
             }
         }
     } else {
-        val scroll = rememberScrollState()
-        Box(modifier.fillMaxSize()) {
-            Column(
-                Modifier.fillMaxSize()
-                    .verticalScroll(scroll)
-                    .padding(bottom = bottomInset + 32.dp),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().attachedAmbient(),
-                    verticalArrangement = Arrangement.spacedBy(26.dp),
-                ) {
+        // Phone: a lazy list, so only the rows near the screen are composed.
+        val list = rememberLazyListState()
+        val blocks = feedBlocks(model, onSelectTitle, onSeeAll)
+        LazyColumn(
+            modifier = modifier.fillMaxSize(),
+            state = list,
+            contentPadding = PaddingValues(bottom = bottomInset + 32.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+        ) {
+            item(key = "hero", contentType = "hero") {
+                Box(Modifier.fillMaxWidth().attachedAmbient()) {
                     Crossfade(targetState = heroPhase, animationSpec = tween(600), label = "hero-phase") { phase ->
                         when (phase) {
                             HeroPhase.Ready -> HeroCarousel(
                                 items = model.hero,
                                 onSelectTitle = { onSelectTitle(it, null, null) },
-                                scroll = scroll,
+                                scroll = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else 0 },
                             )
                             HeroPhase.Loading -> HeroSkeleton(wide = false)
                             HeroPhase.None -> Spacer(Modifier.height(40.dp))
                         }
                     }
-                    FeedRows(model, onSelectTitle, onSeeAll)
                 }
             }
+            items(blocks, key = { it.key }, contentType = { it.type }) { it.content() }
         }
     }
 }
 
+/** One block of the Home feed. [key] is unique within the feed: lazy lists throw on a duplicate. */
+private class FeedBlock(val key: String, val type: String, val content: @Composable () -> Unit)
+
 @Composable
-private fun FeedRows(
+private fun feedBlocks(
     model: HomeModel,
     onSelectTitle: (MetaPreview, Int?, Int?) -> Unit,
     onSeeAll: (CatalogRow) -> Unit,
-) {
+): List<FeedBlock> {
     val env = LocalAppEnv.current
     val rules = env.data.content.rules
-
-    // 0. Which add-ons are still loading, and which failed (with a button to try them again)
-    AddonStatus(model)
 
     // The rows the user has not hidden (iOS `visible`). The add-on count is taken after hiding, as iOS does.
     val visibleSuggested = model.suggested.filter { !rules.isRowHidden(it.prefKey) }
@@ -206,41 +213,48 @@ private fun FeedRows(
     val live = others.filter { it.isFresh(presenceNow) }
     val showContinue = env.data.history.continueEntries.isNotEmpty() || model.visibleUpNext.isNotEmpty() || live.isNotEmpty()
 
+    val blocks = ArrayList<FeedBlock>()
+    val seen = HashMap<String, Int>()
+    fun add(id: String, type: String, content: @Composable () -> Unit) {
+        val n = seen.getOrElse(id) { 0 }
+        seen[id] = n + 1
+        blocks.add(FeedBlock("$id#$n", type, content))
+    }
+    fun addRow(row: CatalogRow) = add("row:${row.id}", "row") {
+        CatalogRowView(
+            row = row,
+            onSelectTitle = { onSelectTitle(it, null, null) },
+            onSeeAll = { onSeeAll(row) },
+        )
+    }
+
+    // 0. Which add-ons are still loading, and which failed (with a button to try them again)
+    if (model.loadingAddons.isNotEmpty() || model.failedAddons.isNotEmpty()) {
+        add("status", "status") { AddonStatus(model) }
+    }
+
     // The blocks of the feed, in iOS order (see feedOrder).
     feedOrder(showContinue, themeCount, visibleAddonRows.size).forEach { slot ->
         when (slot) {
-            FeedSlot.Continue -> ContinueRow(
-                entries = env.data.history.continueEntries,
-                upNext = model.visibleUpNext,
-                live = live,
-                now = presenceNow,
-                onSelectTitle = onSelectTitle,
-            )
-            is FeedSlot.Theme -> ThemeCarousel(model.themes[slot.index], { onSelectTitle(it, null, null) })
-            FeedSlot.Suggested -> visibleSuggested.forEach { row ->
-                CatalogRowView(
-                    row = row,
-                    onSelectTitle = { onSelectTitle(it, null, null) },
-                    onSeeAll = { onSeeAll(row) },
+            FeedSlot.Continue -> add("continue", "continue") {
+                ContinueRow(
+                    entries = env.data.history.continueEntries,
+                    upNext = model.visibleUpNext,
+                    live = live,
+                    now = presenceNow,
+                    onSelectTitle = onSelectTitle,
                 )
             }
-            FeedSlot.Lists -> model.lists.forEach { row ->
-                CatalogRowView(
-                    row = row,
-                    onSelectTitle = { onSelectTitle(it, null, null) },
-                    onSeeAll = { onSeeAll(row) },
-                )
+            is FeedSlot.Theme -> {
+                val theme = model.themes[slot.index]
+                add("theme:${slot.index}", "theme") { ThemeCarousel(theme, { onSelectTitle(it, null, null) }) }
             }
-            is FeedSlot.Addon -> {
-                val row = visibleAddonRows[slot.index]
-                CatalogRowView(
-                    row = row,
-                    onSelectTitle = { onSelectTitle(it, null, null) },
-                    onSeeAll = { onSeeAll(row) },
-                )
-            }
+            FeedSlot.Suggested -> visibleSuggested.forEach { addRow(it) }
+            FeedSlot.Lists -> model.lists.forEach { addRow(it) }
+            is FeedSlot.Addon -> addRow(visibleAddonRows[slot.index])
         }
     }
+    return blocks
 }
 
 /**
