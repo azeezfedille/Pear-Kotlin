@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediahub.pear.data.AppData
+import com.mediahub.pear.explore.DiscoverModel
 import com.mediahub.pear.glass.GlassStore
 import com.mediahub.pear.net.Http
 import com.mediahub.pear.net.OfflineHttp
@@ -43,4 +44,7 @@ class AppEnv(
     val data: AppData,
     /** Build flag. No longer shows the Developer section: that is the About switch (PrefKeys.DEV_TOOLS). Nothing else reads it. */
     val devTools: Boolean,
-)
+) {
+    /** Discover's page state. Here rather than in the screen, which is rebuilt when the layout switches. */
+    val discover = DiscoverModel(data)
+}

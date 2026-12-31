@@ -8,6 +8,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +58,8 @@ class ContextMenuItem(
     val label: String,
     val symbol: String? = null,
     val destructive: Boolean = false,
+    /** Non-null for a choice in a list: a tick shows on the chosen one and the others keep its space. */
+    val checked: Boolean? = null,
     val onClick: suspend () -> Unit,
 )
 
@@ -100,6 +106,7 @@ fun AnimatedVisibilityScope.ContextMenuOverlay(request: ContextMenuRequest, onCl
         val containerH = with(density) { maxHeight.toPx() }
         val menuW = menuSize.width.toFloat()
         val menuH = menuSize.height.toFloat()
+        val maxListHeight = maxHeight - 40.dp
         val a = request.anchor
         // The menu opens on the side of the anchor that has room, and grows out of the edge it is attached to.
         val opensRight = a.right + gap + menuW <= containerW - edge
@@ -124,21 +131,24 @@ fun AnimatedVisibilityScope.ContextMenuOverlay(request: ContextMenuRequest, onCl
                 .clickable(interactionSource = swallow, indication = null) {},
         ) {
             GlassMenu {
-                request.items.forEach { item ->
-                    GlassMenuItem(
-                        label = item.label,
-                        symbol = item.symbol,
-                        destructive = item.destructive,
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    item.onClick()
-                                } finally {
-                                    onClose()
+                Column(Modifier.heightIn(max = maxListHeight).verticalScroll(rememberScrollState())) {
+                    request.items.forEach { item ->
+                        GlassMenuItem(
+                            label = item.label,
+                            symbol = item.symbol,
+                            destructive = item.destructive,
+                            checked = item.checked,
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        item.onClick()
+                                    } finally {
+                                        onClose()
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
         }

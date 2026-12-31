@@ -168,7 +168,14 @@ fun GlassMenu(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 }
 
 @Composable
-fun GlassMenuItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, symbol: String? = null, destructive: Boolean = false) {
+fun GlassMenuItem(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    symbol: String? = null,
+    destructive: Boolean = false,
+    checked: Boolean? = null,
+) {
     val c = PearTheme.colors
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -182,6 +189,9 @@ fun GlassMenuItem(label: String, onClick: () -> Unit, modifier: Modifier = Modif
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (checked != null) {
+            Box(Modifier.size(18.dp)) { if (checked) PearIcon("checkmark", size = 18.dp, tint = c.accent) }
+        }
         if (symbol != null) PearIcon(symbol, size = 18.dp, tint = color)
         PearText(label, style = PearTheme.type.subheadline, color = color)
     }

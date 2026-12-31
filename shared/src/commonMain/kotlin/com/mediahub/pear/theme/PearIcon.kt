@@ -57,6 +57,8 @@ fun PearIcon(
     size: Dp = 24.dp,
     tint: Color = PearTheme.colors.textPrimary,
     contentDescription: String? = null,
+    /** Fills the outline too: the icon set has no solid variants (`bookmark.fill`). */
+    filled: Boolean = false,
 ) {
     val parts = remember(symbol) { PearIcons.parts(symbol) }
     val semantic = if (contentDescription == null) Modifier else Modifier.semantics { this.contentDescription = contentDescription }
@@ -66,7 +68,8 @@ fun PearIcon(
         // The stroke is in the icon's own units, so the scale also scales its width.
         scale(factor, Offset.Zero) {
             for (part in parts) {
-                if (part.filled) drawPath(part.path, tint) else drawPath(part.path, tint, style = stroke)
+                if (part.filled || filled) drawPath(part.path, tint)
+                if (!part.filled) drawPath(part.path, tint, style = stroke)
             }
         }
     }

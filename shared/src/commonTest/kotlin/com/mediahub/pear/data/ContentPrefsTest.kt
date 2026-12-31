@@ -12,7 +12,7 @@ class ContentPrefsTest {
         c.setHidden(ContentCategory.Horror, true)
         c.setHidden(ContentCategory.Anime, true)
         c.setFilterSearch(true)
-        assertEquals("""{"categories":["anime","horror"],"rows":[],"added":[],"filterSearch":true}""", prefs.jsonText("content.prefs"))
+        assertEquals("""{"categories":["anime","horror"],"rows":[],"added":[],"filterSearch":true,"europeSplit":true}""", prefs.jsonText("content.prefs"))
         c.load("kid")
         assertTrue(c.rules.hiddenCategories.isEmpty())
         c.setHidden(ContentCategory.Kids, true)
@@ -28,6 +28,15 @@ class ContentPrefsTest {
         val r = ContentPrefs(prefs).rules
         assertEquals(setOf(ContentCategory.Horror), r.hiddenCategories)
         assertEquals(setOf("addon:x"), r.hiddenRows)
+    }
+
+    @Test
+    fun hidingForeignBeforeTheSplitAlsoHidesEurope() {
+        val prefs = PrefStore()
+        prefs.setJsonText("content.prefs", """{"categories":["foreign"]}""")
+        assertEquals(setOf(ContentCategory.Foreign, ContentCategory.European), ContentPrefs(prefs).rules.hiddenCategories)
+        prefs.setJsonText("content.prefs", """{"categories":["foreign"],"europeSplit":true}""")
+        assertEquals(setOf(ContentCategory.Foreign), ContentPrefs(prefs).rules.hiddenCategories)
     }
 
     @Test

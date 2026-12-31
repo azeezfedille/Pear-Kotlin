@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
 /** TMDB genre ids that put a title in this category. null for Anime, Cartoons and the regions, which depend on origin. */
 val ContentCategory.genreIDs: Set<Int>?
     get() = when (this) {
-        ContentCategory.Anime, ContentCategory.Cartoons, ContentCategory.Asian, ContentCategory.Indian, ContentCategory.Foreign -> null
+        ContentCategory.Anime, ContentCategory.Cartoons, ContentCategory.Asian, ContentCategory.Indian, ContentCategory.European,
+        ContentCategory.Foreign -> null
         ContentCategory.Kids -> setOf(10762, 10751) // Kids (TV), Family
         ContentCategory.Documentary -> setOf(99)
         ContentCategory.Reality -> setOf(10764)
@@ -40,6 +41,9 @@ data class TitleTraits(
     val hasOrigin: Boolean get() = language != null || countries.isNotEmpty()
     val isJapanese: Boolean get() = language == "ja" || "JP" in countries
 
+    /** The language alone can't say whether this is European (movie lists carry no country). */
+    val needsCountry: Boolean get() = countries.isEmpty() && language?.lowercase().orEmpty() in Region.sharedLanguages
+
     /**
      * Which region a live-action title belongs to, or null for English-language titles (and anything we can't place).
      * The language decides when it is known; the country only when there is no language, so an English-language
@@ -51,7 +55,13 @@ data class TitleTraits(
             if (l != null && l.isNotEmpty() && l != "xx") {
                 if (l in Region.eastAsianLanguages) return ContentCategory.Asian
                 if (l in Region.southAsianLanguages) return ContentCategory.Indian
-                return if (l == "en") null else ContentCategory.Foreign
+                if (l == "en") return null
+                if (l !in Region.europeanLanguages) return ContentCategory.Foreign
+                // Spanish, French and Portuguese are also made outside Europe: there the country decides.
+                if (l in Region.sharedLanguages && countries.isNotEmpty() && countries.none { it in Region.europeanCountries }) {
+                    return ContentCategory.Foreign
+                }
+                return ContentCategory.European
             }
             if (countries.any { it in Region.eastAsianCountries }) return ContentCategory.Asian
             if (countries.any { it in Region.southAsianCountries }) return ContentCategory.Indian
@@ -65,6 +75,19 @@ object Region {
     val southAsianLanguages = setOf("hi", "ta", "te", "ml", "kn", "bn", "mr", "pa", "gu", "ur", "or", "as", "ne", "si")
     val eastAsianCountries = setOf("JP", "KR", "CN", "TW", "HK", "MO", "TH", "VN", "ID", "MY", "PH", "SG", "KH", "LA", "MM", "MN")
     val southAsianCountries = setOf("IN", "PK", "BD", "LK", "NP")
+    val europeanLanguages = setOf(
+        "es", "fr", "de", "it", "pt", "nl", "sv", "da", "no", "nb", "nn", "fi", "is",
+        "pl", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sr", "sh", "bs", "sl", "sq", "mk", "uk", "be", "ru", "lt", "lv",
+        "et", "ca", "eu", "gl", "ga", "cy", "gd", "mt", "lb", "rm",
+    )
+
+    /** European languages with a large film and TV industry outside Europe too. */
+    val sharedLanguages = setOf("es", "fr", "pt")
+    val europeanCountries = setOf(
+        "AD", "AL", "AT", "BA", "BE", "BG", "BY", "CH", "CY", "CZ", "DE", "DK", "EE",
+        "ES", "FI", "FR", "GB", "GR", "HR", "HU", "IE", "IS", "IT", "LI", "LT", "LU", "LV", "MC", "MD", "ME", "MK", "MT",
+        "NL", "NO", "PL", "PT", "RO", "RS", "RU", "SE", "SI", "SK", "SM", "UA", "VA", "XK", "CS", "SU", "XC", "YU",
+    )
 }
 
 /** Add-ons list genres by name ("Reality-TV"). Maps the ones the filter cares about to their TMDB ids. */
@@ -105,7 +128,7 @@ object BuiltinRows {
  */
 fun addonRowKey(manifestId: String, catalogType: String, catalogId: String): String = "addon:$manifestId/$catalogType/$catalogId"
 
-/** Some region (Asian, Indian & South Asian, Other foreign-language) is switched off. */
+/** Some region (Asian, Indian & South Asian, European, Other foreign-language) is switched off. */
 val ContentRules.hidesRegions: Boolean get() = hiddenCategories.any { it.isRegion }
 
 /**
@@ -115,6 +138,10 @@ val ContentRules.hidesRegions: Boolean get() = hiddenCategories.any { it.isRegio
 fun ContentRules.hidesLanguage(language: String): Boolean {
     if (!hidesRegions) return false
     val region = TitleTraits(emptySet(), language, emptyList()).region ?: return false
+    // Made on both sides of the Atlantic: nothing is certain to be hidden unless both sides are off.
+    if (language in Region.sharedLanguages) {
+        return ContentCategory.European in hiddenCategories && ContentCategory.Foreign in hiddenCategories
+    }
     return region in hiddenCategories
 }
 
@@ -172,6 +199,10 @@ fun ContentRules.outcomeForTraits(t: TitleTraits): ContentOutcome {
     // Live-action: hidden when its region is switched off.
     if (!hidesRegions) return ContentOutcome.Keep
     if (!t.hasOrigin) return ContentOutcome.Undecided
+    // Only worth a lookup when the two possible answers differ.
+    if (t.needsCountry && (ContentCategory.European in hiddenCategories) != (ContentCategory.Foreign in hiddenCategories)) {
+        return ContentOutcome.Undecided
+    }
     val r = t.region
     if (r != null && r in hiddenCategories) return ContentOutcome.Hide
     return ContentOutcome.Keep
@@ -183,6 +214,8 @@ fun ContentRules.outcomeForTraits(t: TitleTraits): ContentOutcome {
  */
 fun ContentRules.fallbackHides(item: MetaPreview): Boolean {
     val t = item.traits ?: return false
-    if (!t.isAnimation) return false
-    return ContentCategory.Anime in hiddenCategories || ContentCategory.Cartoons in hiddenCategories
+    if (t.isAnimation) return ContentCategory.Anime in hiddenCategories || ContentCategory.Cartoons in hiddenCategories
+    // Country unknown: go by the language.
+    val r = t.region
+    return r != null && r in hiddenCategories
 }

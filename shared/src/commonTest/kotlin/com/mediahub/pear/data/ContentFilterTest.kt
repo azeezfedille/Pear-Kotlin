@@ -61,7 +61,12 @@ class ContentFilterTest {
         assertEquals(ContentOutcome.Keep, asian.outcomeForTraits(TitleTraits(setOf(18), language = "en", countries = listOf("JP"))))
         assertEquals(ContentOutcome.Undecided, asian.outcomeForTraits(TitleTraits(setOf(18))))
         assertEquals(ContentOutcome.Hide, rules(ContentCategory.Indian).outcomeForTraits(TitleTraits(setOf(18), language = "hi")))
-        assertEquals(ContentOutcome.Hide, rules(ContentCategory.Foreign).outcomeForTraits(TitleTraits(setOf(18), language = "fr")))
+        // French is made on both sides of the Atlantic, so the country decides.
+        val foreign = rules(ContentCategory.Foreign)
+        assertEquals(ContentOutcome.Undecided, foreign.outcomeForTraits(TitleTraits(setOf(18), language = "fr")))
+        assertEquals(ContentOutcome.Keep, foreign.outcomeForTraits(TitleTraits(setOf(18), language = "fr", countries = listOf("FR"))))
+        assertEquals(ContentOutcome.Hide, foreign.outcomeForTraits(TitleTraits(setOf(18), language = "fr", countries = listOf("CA"))))
+        assertEquals(ContentOutcome.Hide, rules(ContentCategory.European).outcomeForTraits(TitleTraits(setOf(18), language = "de")))
         assertEquals(ContentOutcome.Keep, rules(ContentCategory.Foreign).outcomeForTraits(TitleTraits(setOf(18), language = "ko")))
     }
 

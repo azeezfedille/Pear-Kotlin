@@ -67,6 +67,35 @@ internal class TmdbKeywordPage(val results: List<Keyword>) {
 internal class TmdbVideoPage(val results: List<Video>)
 
 @Serializable
+internal class TmdbReviewPage(val results: List<TmdbReview>)
+
+/** A viewer's review on TMDB. */
+@Serializable
+data class TmdbReview(
+    val id: String,
+    val author: String,
+    val content: String,
+    @SerialName("author_details") val authorDetails: Author? = null,
+) {
+    @Serializable
+    data class Author(val rating: Double? = null)
+}
+
+@Serializable
+internal class TmdbProviderList(val results: List<StreamingProvider>)
+
+/** A streaming service TMDB lists for a country (the data is JustWatch's). */
+@Serializable
+data class StreamingProvider(
+    @SerialName("provider_id") val id: Int,
+    @SerialName("provider_name") val name: String,
+    @SerialName("logo_path") val logoPath: String? = null,
+    @SerialName("display_priority") val displayPriority: Int? = null,
+) {
+    val logo: String? get() = logoPath?.let { TMDB_IMG + "w92" + it }
+}
+
+@Serializable
 internal class TmdbTvNetworks(val networks: List<Net>? = null) {
     @Serializable
     class Net(val name: String, @SerialName("logo_path") val logoPath: String? = null)

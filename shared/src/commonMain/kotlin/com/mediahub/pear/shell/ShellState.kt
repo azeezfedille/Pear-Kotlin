@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import com.mediahub.pear.model.CatalogRow
 import com.mediahub.pear.model.CatalogSource
+import com.mediahub.pear.model.CastMember
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.PlayRequest
 import com.mediahub.pear.nav.NavController
@@ -73,6 +74,29 @@ class SourcePickerRequest(
     val onSelect: (PlayRequest) -> Unit,
 )
 
+/**
+ * A title shown in Discover's preview sheet, which [ShellOverlays] draws like the source picker. [onOpen] goes to a
+ * title's page: [item]'s, or that of one reached from inside the preview.
+ */
+class DiscoverPeekRequest(val item: MetaPreview, val onOpen: (MetaPreview) -> Unit) {
+    /** The pages opened from inside the preview, the one showing last. */
+    val pages = mutableStateListOf<DiscoverPeekPage>()
+}
+
+/** A page drawn over Discover's preview. Back closes it before the preview itself. */
+sealed interface DiscoverPeekPage {
+    // Plain classes, not data classes: the same person or title opened twice is two pages.
+
+    /** Everyone in the cast and crew of [item]. */
+    class Cast(val item: MetaPreview, val people: List<CastMember>) : DiscoverPeekPage
+
+    /** Someone's profile and everything they are credited on. */
+    class Person(val person: CastMember) : DiscoverPeekPage
+
+    /** Another title's preview, opened from a person's credits. */
+    class Title(val item: MetaPreview) : DiscoverPeekPage
+}
+
 class ShellState(initialTab: AppTab = AppTab.Home) {
     var tab: AppTab by mutableStateOf(initialTab)
         private set
@@ -88,6 +112,12 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
 
     val feedCollapse = FeedCollapse()
 
+    /** Discover's own, so scrolling one of the two pages leaves the other's sidebar fold alone. */
+    val exploreCollapse = FeedCollapse()
+
+    /** Set by the Discover page while it exists: F5 and Ctrl+R ask it for a new mix. */
+    var refreshDiscover: (() -> Unit)? = null
+
     /** Asked first when Escape is pressed. Returns true if it took the key (the player leaves full screen this way). */
     var escapeHook: (() -> Boolean)? = null
 
@@ -101,8 +131,20 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
     /** Set by the shell: F11 asks it to put the window into full screen, or back to what it was. Returns true if it took the key. */
     var toggleWindowFullscreen: (() -> Boolean)? = null
 
-    /** Escape and the mouse's back button: the player's full screen, then the window's, then back one page. */
-    fun escape(): Boolean = escapeHook?.invoke() == true || leaveWindowFullscreen?.invoke() == true || back()
+    /** Escape and the mouse's back button: an open menu or sheet, the player's full screen, the window's, then back a page. */
+    fun escape(): Boolean =
+        dismissOverlay() || escapeHook?.invoke() == true || leaveWindowFullscreen?.invoke() == true || back()
+
+    /** Closes the topmost of the context menu, Discover's filters and its preview. Returns true if one was open. */
+    fun dismissOverlay(): Boolean {
+        when {
+            contextMenu != null -> contextMenu = null
+            discoverFiltersOpen -> discoverFiltersOpen = false
+            discoverPeek != null -> backInDiscoverPeek()
+            else -> return false
+        }
+        return true
+    }
 
     var heroAmbientColor: Color by mutableStateOf(Color(0xFF0F3B36))
     /** False until a hero's colour has been read. Home glows in the accent until then, as iOS does. */
@@ -146,11 +188,34 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
      */
     fun launchPlayer(request: PlayRequest, nav: NavController<Route> = currentNav()) {
         if (playerLaunch != null) return
+        // A watch party can open a player by itself, and the preview must not stay on top of it.
+        discoverPeek = null
         playerLaunch = PlayerLaunch(request, nav)
     }
 
     internal fun finishPlayerLaunch() {
         playerLaunch = null
+    }
+
+    /** Whether Discover's filter sheet is open. The shell draws it, so its menus can sit above it. */
+    var discoverFiltersOpen: Boolean by mutableStateOf(false)
+
+    /** Discover's preview sheet, if one is open. */
+    var discoverPeek: DiscoverPeekRequest? by mutableStateOf(null)
+        private set
+
+    fun openDiscoverPeek(request: DiscoverPeekRequest) {
+        discoverPeek = request
+    }
+
+    fun closeDiscoverPeek() {
+        discoverPeek = null
+    }
+
+    /** One step back inside the preview: the page over it closes, or with none open, the preview does. */
+    fun backInDiscoverPeek() {
+        val peek = discoverPeek ?: return
+        if (peek.pages.isEmpty()) discoverPeek = null else peek.pages.removeAt(peek.pages.lastIndex)
     }
 
     /** The long-press style menu of a poster, season or episode, if one is open. */
@@ -176,6 +241,8 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
         tabBarMinimized = false
         sourcePicker = null
         contextMenu = null
+        discoverFiltersOpen = false
+        discoverPeek = null
         catalogue = null
         catalogueNav = null
         this.tab = tab
@@ -192,6 +259,8 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
             navFor(tab).popToRoot()
             sourcePicker = null
             contextMenu = null
+            discoverFiltersOpen = false
+            discoverPeek = null
             return
         }
         select(tab)

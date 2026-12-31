@@ -15,6 +15,7 @@ import com.mediahub.pear.glass.GlassButton
 import com.mediahub.pear.glass.GlassCard
 import com.mediahub.pear.addons.rowKey
 import com.mediahub.pear.data.isRowAdded
+import com.mediahub.pear.onboarding.OnboardingRules
 import com.mediahub.pear.preview.DevChip
 import com.mediahub.pear.shell.LocalAppEnv
 import com.mediahub.pear.shell.SettingsRow
@@ -50,7 +51,7 @@ fun ContentSettingsScreen(
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PearIcon("globe", size = 16.dp, tint = PearTheme.colors.accent)
-                                PearText(cat.name, style = PearTheme.type.subheadline)
+                                PearText(OnboardingRules.categoryTitle(cat), style = PearTheme.type.subheadline)
                             }
                             DevChip(if (isHidden) "HIDDEN" else "SHOWN", !isHidden) {
                                 content.setHidden(cat, !isHidden)

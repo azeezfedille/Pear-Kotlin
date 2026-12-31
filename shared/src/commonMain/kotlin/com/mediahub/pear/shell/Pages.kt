@@ -63,14 +63,14 @@ import com.mediahub.pear.theme.weight
 private val PageMaxWidth = 900.dp
 
 /**
- * One route on the shell's pages. Under a glass sidebar the Home hero and a title's poster may draw behind the sidebar
- * (`bleed`): those pages start at the window's left edge, and are told how far the sidebar covers them through
+ * One route on the shell's pages. Under a glass sidebar the Home hero, Discover's backdrop and a title's poster may draw
+ * behind the sidebar (`bleed`): those pages start at the window's left edge, and are told how far the sidebar covers them through
  * [LocalSidebarInset]. Every other page starts beside the sidebar, as it always did.
  */
 @Composable
 internal fun RouteContent(route: Route, nav: NavController<Route>) {
     val side = LocalSidebarWidth.current
-    val bleed = LocalSidebarGlass.current && (route is Route.Detail || (route is Route.Root && route.tab == AppTab.Home))
+    val bleed = LocalSidebarGlass.current && (route is Route.Detail || (route is Route.Root && (route.tab == AppTab.Home || route.tab == AppTab.Explore)))
     Box(Modifier.fillMaxSize().padding(start = if (bleed) 0.dp else side)) {
         CompositionLocalProvider(LocalSidebarInset provides (if (bleed) side else 0.dp)) {
             RouteBody(route, nav)

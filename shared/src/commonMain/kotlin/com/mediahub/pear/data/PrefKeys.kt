@@ -44,6 +44,13 @@ object PrefKeys {
     const val DOWNLOADS = "downloads.records"
     const val ARTWORK_PINNED = "artwork.pinned"
 
+    /** Discover's own settings. For every profile, as on iOS, and not in BackupRules. */
+    const val DISCOVER_HIDE_WATCHED = "discover.hideWatched"
+    /** Titles waved away with "Not this one": ids, each followed by a comma. */
+    const val DISCOVER_DISMISSED = "discover.dismissed"
+    /** Saved mixes (JSON list of name and filter). */
+    const val DISCOVER_SAVED = "discover.saved"
+
     // Per-profile bases (see ProfileKeys.scoped).
     const val WATCH_HISTORY = "watch.history"
     const val WATCH_ARCHIVE = "watch.archive"

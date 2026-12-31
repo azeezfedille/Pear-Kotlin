@@ -69,7 +69,14 @@ class TitleClassifier(
             when (rules.outcome(item, known[i])) {
                 ContentOutcome.Hide -> hide[i] = true
                 ContentOutcome.Keep -> {}
-                ContentOutcome.Undecided -> pending.add(i)
+                ContentOutcome.Undecided -> {
+                    // Already looked up and TMDB had no more to say: don't ask again.
+                    if (known[i] != null) {
+                        hide[i] = rules.fallbackHides(item)
+                    } else {
+                        pending.add(i)
+                    }
+                }
             }
         }
 
@@ -178,5 +185,6 @@ class TitleClassifier(
         /** The classifier the app uses: lookups go to [tmdb]; what they find is kept in [facts]. */
         fun forTmdb(tmdb: TmdbClient, facts: FactStore): TitleClassifier =
             TitleClassifier(traitsOf = { id, type -> tmdb.traits(id, type) }, canLookUp = { tmdb.hasKey }, facts = facts)
+                .also { tmdb.classify = it::filter }
     }
 }

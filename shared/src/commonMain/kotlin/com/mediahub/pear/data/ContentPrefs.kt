@@ -11,12 +11,12 @@ import kotlinx.serialization.Serializable
 enum class ContentCategory(val raw: String) {
     Anime("anime"), Cartoons("cartoons"), Kids("kids"), Documentary("documentary"), Reality("reality"),
     TalkNews("talkNews"), Soap("soap"), Horror("horror"), Romance("romance"),
-    Asian("asian"), Indian("indian"), Foreign("foreign"), Music("music"), TvMovies("tvMovies");
+    Asian("asian"), Indian("indian"), European("european"), Foreign("foreign"), Music("music"), TvMovies("tvMovies");
 
     val isRegion: Boolean get() = this in regions
 
     companion object {
-        val regions = listOf(Asian, Indian, Foreign)
+        val regions = listOf(Asian, Indian, European, Foreign)
         fun fromRaw(raw: String): ContentCategory? = entries.firstOrNull { it.raw == raw }
     }
 }
@@ -38,6 +38,8 @@ private class ContentRulesJson(
     val rows: List<String> = emptyList(),
     val added: List<String> = emptyList(),
     val filterSearch: Boolean = false,
+    /** Absent in settings saved before Europe had its own switch. */
+    val europeSplit: Boolean? = null,
 )
 
 /**
@@ -97,8 +99,11 @@ class ContentPrefs(private val prefs: PrefStore, initialProfile: String = Profil
         val dto = prefs.jsonText(key(profile))
             ?.let { runCatching { PearJson.decodeFromString(ContentRulesJson.serializer(), it) }.getOrNull() }
             ?: return ContentRules()
+        var hidden = dto.categories.mapNotNull { ContentCategory.fromRaw(it) }.toSet()
+        // "Other foreign-language" used to cover Europe too, so hiding it then still hides Europe.
+        if (dto.europeSplit == null && ContentCategory.Foreign in hidden) hidden = hidden + ContentCategory.European
         return ContentRules(
-            hiddenCategories = dto.categories.mapNotNull { ContentCategory.fromRaw(it) }.toSet(),
+            hiddenCategories = hidden,
             hiddenRows = dto.rows.toSet(),
             addedRows = dto.added.toSet(),
             filterSearch = dto.filterSearch,
@@ -107,7 +112,7 @@ class ContentPrefs(private val prefs: PrefStore, initialProfile: String = Profil
 
     private fun save() {
         val r = rules
-        val dto = ContentRulesJson(r.hiddenCategories.map { it.raw }.sorted(), r.hiddenRows.sorted(), r.addedRows.sorted(), r.filterSearch)
+        val dto = ContentRulesJson(r.hiddenCategories.map { it.raw }.sorted(), r.hiddenRows.sorted(), r.addedRows.sorted(), r.filterSearch, europeSplit = true)
         prefs.setJsonText(key(profileID), PearJson.encodeToString(ContentRulesJson.serializer(), dto))
     }
 }

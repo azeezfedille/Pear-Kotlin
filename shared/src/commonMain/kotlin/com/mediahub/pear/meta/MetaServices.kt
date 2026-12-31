@@ -6,7 +6,7 @@ import com.mediahub.pear.data.SecretStore
 import com.mediahub.pear.net.Network
 
 /**
- * The three metadata clients, wired to the settings (API keys are read live, so a key typed in Settings works on
+ * The metadata clients, wired to the settings (API keys are read live, so a key typed in Settings works on
  * the next request) and to the platform's network pieces.
  */
 class MetaServices(network: Network, prefs: PrefStore, secrets: SecretStore) {
@@ -16,6 +16,8 @@ class MetaServices(network: Network, prefs: PrefStore, secrets: SecretStore) {
         cache = network.cache,
         facts = network.facts,
     )
+    /** The cast of what has been watched, for the "also in …" lines. */
+    val castIndex = CastIndex(tmdb, network.facts)
     val tvdb = TvdbClient(
         http = network.http,
         apiKey = { prefs.string(PrefKeys.TVDB_KEY, "") },
@@ -28,6 +30,9 @@ class MetaServices(network: Network, prefs: PrefStore, secrets: SecretStore) {
         apiKey = { prefs.string(PrefKeys.MDBLIST_KEY, "") },
         cache = network.cache,
     )
+
+    /** Unofficial, no key: the preview works without it. */
+    val imdbReviews = ImdbReviewsClient(network.http)
 
     /** Writes what is waiting to be saved. Call when the window closes. */
     fun flush() = tmdb.flushOnExit()

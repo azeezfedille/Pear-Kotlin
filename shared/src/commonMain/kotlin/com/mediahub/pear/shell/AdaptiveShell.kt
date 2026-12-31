@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.mediahub.pear.detail.SourcePickerOverlay
+import com.mediahub.pear.explore.DiscoverFilterOverlay
+import com.mediahub.pear.explore.DiscoverPeekOverlay
 import com.mediahub.pear.glass.GlassScene
 import com.mediahub.pear.glass.GlassWarmup
 import com.mediahub.pear.glass.GlassStore
@@ -84,6 +87,12 @@ fun AdaptiveShell(
     // Desktop keeps its focus, so it is left alone.
     LaunchedEffect(Unit) {
         AppLifecycle.foregrounded.collect { if (PlatformCaps.isTouchFirst) runCatching { focus.requestFocus() } }
+    }
+
+    // Closing a sheet that had a text field takes the keyboard focus with it, so the shell takes it back. The same
+    // when a page inside Discover's preview closes, so Escape still reaches the shell.
+    LaunchedEffect(shell.discoverFiltersOpen, shell.discoverPeek, shell.discoverPeek?.pages?.size) {
+        if (!shell.discoverFiltersOpen) runCatching { focus.requestFocus() }
     }
 
     val window = LocalWindowControl.current
@@ -156,8 +165,13 @@ fun AdaptiveShell(
 
         CompositionLocalProvider(LocalWideLayout provides (shownMode == LayoutMode.Expanded)) {
             if (shownMode == LayoutMode.Expanded) {
-                val homeShown = shell.tab == AppTab.Home && shell.catalogue == null
-                val fold by animateFloatAsState(if (homeShown) shell.feedCollapse.progress else 0f, tween(140))
+                val collapse = when {
+                    shell.catalogue != null -> null
+                    shell.tab == AppTab.Home -> shell.feedCollapse
+                    shell.tab == AppTab.Explore -> shell.exploreCollapse
+                    else -> null
+                }
+                val fold by animateFloatAsState(collapse?.progress ?: 0f, tween(140))
                 val sidebarW = lerp(sidebarWidthFor(windowWidth), Breakpoints.sidebarIconsOnly, fold)
                 GlassScene(
                     store = glass,
@@ -200,7 +214,8 @@ fun AdaptiveShell(
                         ShellOverlays(shell, shell.showProfiles) { shell.showProfiles = it }
                         GlassWarmup(Modifier.align(Alignment.BottomEnd))
                         val isSubPage = shell.currentNav().canGoBack
-                        if (!playerOnTop && !isSubPage) ProfileAvatarButton(
+                        // The avatar is drawn above the overlays, so it steps aside for the full-height preview.
+                        if (!playerOnTop && !isSubPage && shell.discoverPeek == null) ProfileAvatarButton(
                             profile = env.data.profiles.active,
                             onClick = { shell.showProfiles = true },
                             modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
@@ -215,11 +230,19 @@ fun AdaptiveShell(
 
 internal fun handleShellKey(event: KeyEvent, shell: ShellState): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
-    if (event.isAltPressed && event.key == Key.DirectionLeft) return shell.back()
+    if (event.isAltPressed && event.key == Key.DirectionLeft) return shell.dismissOverlay() || shell.back()
     if (event.key == Key.Escape) {
         return shell.escape()
     }
     if (event.key == Key.F11) return shell.toggleWindowFullscreen?.invoke() == true
+    val refreshKey = event.key == Key.F5 || (event.isCtrlPressed && event.key == Key.R)
+    val discoverShown = shell.tab == AppTab.Explore && shell.catalogue == null && !shell.currentNav().canGoBack
+    if (refreshKey && discoverShown) {
+        shell.refreshDiscover?.let {
+            it()
+            return true
+        }
+    }
     if (event.isCtrlPressed) {
         val tab = when (event.key) {
             Key.One -> AppTab.Home
@@ -304,6 +327,9 @@ private fun ShellOverlays(
 ) {
     val picker = retainedWhilePresent(shell.sourcePicker)
     val menu = retainedWhilePresent(shell.contextMenu)
+    val peek = retainedWhilePresent(shell.discoverPeek)
+    // For work started in the preview that has to finish after it closes.
+    val overlayScope = rememberCoroutineScope()
 
     AnimatedVisibility(visible = showProfiles, enter = PearTransitions.overlayScrimIn, exit = PearTransitions.overlayScrimOut) {
         ProfileSheetOverlay(
@@ -338,6 +364,20 @@ private fun ShellOverlays(
     }
     AnimatedVisibility(visible = shell.sourcePicker != null, enter = PearTransitions.overlayScrimIn, exit = PearTransitions.overlayScrimOut) {
         picker?.let { SourcePickerOverlay(it, onClose = { shell.closeSourcePicker() }) }
+    }
+    AnimatedVisibility(
+        visible = shell.discoverPeek != null,
+        enter = PearTransitions.overlayScrimIn,
+        exit = PearTransitions.overlayScrimOut,
+    ) {
+        peek?.let { DiscoverPeekOverlay(it, overlayScope, onDismiss = { shell.closeDiscoverPeek() }) }
+    }
+    AnimatedVisibility(
+        visible = shell.discoverFiltersOpen,
+        enter = PearTransitions.overlayScrimIn,
+        exit = PearTransitions.overlayScrimOut,
+    ) {
+        DiscoverFilterOverlay(onDismiss = { shell.discoverFiltersOpen = false })
     }
     AnimatedVisibility(
         visible = shell.contextMenu != null,

@@ -143,7 +143,7 @@ class OnboardingRulesTest {
             assertTrue(OnboardingRules.categoryTitle(c).isNotBlank(), c.name)
             assertTrue(OnboardingRules.categorySymbol(c).isNotBlank(), c.name)
         }
-        assertEquals(3, ContentCategory.regions.size)
+        assertEquals(4, ContentCategory.regions.size)
     }
 
     @Test

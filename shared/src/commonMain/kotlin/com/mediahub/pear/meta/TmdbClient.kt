@@ -3,29 +3,41 @@ package com.mediahub.pear.meta
 import com.mediahub.pear.data.ContentOutcome
 import com.mediahub.pear.data.ContentRules
 import com.mediahub.pear.data.PearJson
+import com.mediahub.pear.data.Region
 import com.mediahub.pear.data.TitleTraits
 import com.mediahub.pear.data.excludedGenreQuery
 import com.mediahub.pear.data.hidesLanguage
 import com.mediahub.pear.data.outcome
 import com.mediahub.pear.epochMillis
+import com.mediahub.pear.localParts
 import com.mediahub.pear.model.ArtworkSink
+import com.mediahub.pear.model.CastMember
+import com.mediahub.pear.model.DiscoverFilter
 import com.mediahub.pear.model.DiscoverSort
 import com.mediahub.pear.model.EpisodeInfo
 import com.mediahub.pear.model.Genre
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.NetworkBadge
+import com.mediahub.pear.model.PersonProfile
 import com.mediahub.pear.model.RawArtwork
+import com.mediahub.pear.model.StreamingProvider
 import com.mediahub.pear.model.TMDB_IMG
 import com.mediahub.pear.model.ThemedTitle
 import com.mediahub.pear.model.TmdbDetails
 import com.mediahub.pear.model.TmdbExternalIds
 import com.mediahub.pear.model.TmdbFind
 import com.mediahub.pear.model.TmdbGenreList
+import com.mediahub.pear.model.TmdbCredit
 import com.mediahub.pear.model.TmdbImageSet
 import com.mediahub.pear.model.TmdbItem
 import com.mediahub.pear.model.TmdbKeywordPage
 import com.mediahub.pear.model.TmdbPage
+import com.mediahub.pear.model.TmdbPerson
+import com.mediahub.pear.model.TmdbProviderList
+import com.mediahub.pear.model.TmdbReview
+import com.mediahub.pear.model.TmdbReviewPage
 import com.mediahub.pear.model.TmdbSeasonResponse
+import com.mediahub.pear.model.TmdbTitlePeople
 import com.mediahub.pear.model.TmdbTraitsResponse
 import com.mediahub.pear.model.TmdbTvNetworks
 import com.mediahub.pear.model.TmdbVideoPage
@@ -84,6 +96,15 @@ private class TmdbFacts(
 
 private const val FACTS_FILE = "tmdb-facts.json"
 private const val TIMEOUT_MILLIS = 10_000L
+private const val FRESH_DAYS = 183
+private const val BILLED_CAST = 30
+private const val SHOWN_CREW = 8
+private const val INDEXED_CAST = 400
+private val CREW_JOBS = setOf("Director", "Writer", "Screenplay")
+private const val DAY_MILLIS = 86_400_000L
+
+/** Everyone credited on one title, as person ids. Creators, directors and writers are kept apart from the actors. */
+class PeopleIds(val cast: List<Int>, val crew: List<Int>)
 
 /**
  * Native metadata and suggestions through TMDB (spec: `TMDBClient.swift`). Results become [MetaPreview]s with the id
@@ -109,6 +130,10 @@ class TmdbClient(
     private val persistDelayMillis: Long = 8_000,
 ) {
     private val fetcher = CachedFetcher(http, cache, now)
+
+    /** `TitleClassifier.filter`, set by `TitleClassifier.forTmdb`. Without it only certain verdicts hide a theme title. */
+    internal var classify: (suspend (List<MetaPreview>, ContentRules) -> List<MetaPreview>)? = null
+
     private val lock = Mutex()
 
     // Everything below is guarded by `lock`.
@@ -260,6 +285,104 @@ class TmdbClient(
         return p.results.map { preview(it, kind) }
     }
 
+    // MARK: Discover
+
+    /** One page of [filter]'s results. Throws like [discover]; an empty page means there are no more. */
+    suspend fun browse(filter: DiscoverFilter, page: Int, rules: ContentRules = ContentRules()): List<MetaPreview> {
+        val tv = filter.kind == "tv"
+        val date = if (tv) "first_air_date" else "primary_release_date"
+        val q = LinkedHashMap<String, String>()
+        q["page"] = page.toString()
+        q["include_adult"] = "false"
+        q["sort_by"] = "popularity.desc"
+        rules.excludedGenreQuery?.let { q["without_genres"] = it }
+        if (filter.genres.isNotEmpty()) q["with_genres"] = filter.genres.sorted().joinToString("|")
+        var until = ""
+        if (filter.sort == DiscoverSort.TopRated.label) {
+            q["sort_by"] = "vote_average.desc"
+            q["vote_count.gte"] = if (tv) "200" else "500"
+        }
+        if (filter.sort == DiscoverSort.Newest.label) {
+            q["sort_by"] = "$date.desc"
+            q["vote_count.gte"] = "5"
+            until = today()
+        }
+        if (filter.decade > 0) {
+            q["$date.gte"] = "${filter.decade}-01-01"
+            val end = "${filter.decade + 9}-12-31"
+            until = if (until.isEmpty()) end else minOf(until, end)
+        }
+        if (until.isNotEmpty()) q["$date.lte"] = until
+        if (filter.minRating > 0) {
+            q["vote_average.gte"] = filter.minRating.toString()
+            if ("vote_count.gte" !in q) q["vote_count.gte"] = "100"
+        }
+        if (filter.maxMinutes > 0) {
+            q["with_runtime.lte"] = filter.maxMinutes.toString()
+            q["with_runtime.gte"] = "1"
+        }
+        if (filter.language.isNotEmpty()) {
+            q["with_original_language"] =
+                if (filter.language == DiscoverFilter.EUROPE) Region.europeanLanguages.sorted().joinToString("|")
+                else filter.language
+        }
+        val excluded = filter.excluded.orEmpty()
+        if (excluded.isNotEmpty()) {
+            q["without_genres"] = (listOfNotNull(q["without_genres"]) + excluded.sorted().map { it.toString() }).joinToString(",")
+        }
+        val vibes = filter.vibes.orEmpty()
+        if (vibes.isNotEmpty()) {
+            val found = ArrayList<Int>()
+            for (vibe in vibes.sorted()) keywordId(vibe)?.let { found.add(it) }
+            if (found.isNotEmpty()) q["with_keywords"] = found.joinToString("|")
+        }
+        val providers = filter.providers.orEmpty()
+        val country = filter.region
+        if (providers.isNotEmpty() && country != null) {
+            q["with_watch_providers"] = providers.sorted().joinToString("|")
+            q["watch_region"] = country
+            q["with_watch_monetization_types"] = "flatrate|free|ads" // not rent or buy
+        }
+        if (filter.gems == true) { // well liked, not widely seen
+            q["vote_count.gte"] = "80"
+            q["vote_count.lte"] = "1500"
+            q["vote_average.gte"] = maxOf(7, filter.minRating).toString()
+        }
+        val p = get("/discover/${filter.kind}", TmdbPage.serializer(), q, ttl = Ttl.MINUTE * 30)
+        return p.results.map { preview(it, filter.kind) }
+    }
+
+    /** Released in the last six months and rated well by enough people. Empty when the request fails. */
+    suspend fun fresh(kind: String, rules: ContentRules = ContentRules()): List<MetaPreview> {
+        val date = if (kind == "tv") "first_air_date" else "primary_release_date"
+        val from = localParts(now() - FRESH_DAYS * DAY_MILLIS)
+        val q = LinkedHashMap<String, String>()
+        q["include_adult"] = "false"
+        q["sort_by"] = "popularity.desc"
+        q["vote_average.gte"] = "7"
+        q["vote_count.gte"] = if (kind == "tv") "50" else "150"
+        q["$date.gte"] = "${from.year}-${from.month.toString().padStart(2, '0')}-${from.day.toString().padStart(2, '0')}"
+        q["$date.lte"] = today()
+        rules.excludedGenreQuery?.let { q["without_genres"] = it }
+        val p = attempt { get("/discover/$kind", TmdbPage.serializer(), q) } ?: return emptyList()
+        return p.results.map { preview(it, kind) }
+    }
+
+    /** Streaming services in a country, most prominent first. null = the request failed. */
+    suspend fun providers(kind: String, region: String): List<StreamingProvider>? {
+        val p = attempt {
+            get("/watch/providers/$kind", TmdbProviderList.serializer(), mapOf("watch_region" to region), ttl = Ttl.DAY)
+        } ?: return null
+        return p.results.sortedBy { it.displayPriority ?: Int.MAX_VALUE }
+    }
+
+    /** The first few TMDB viewer reviews of a title. Empty when anything fails. */
+    suspend fun reviews(id: String, type: String): List<TmdbReview> {
+        val tid = tmdbIdentifier(id, type) ?: return emptyList()
+        val p = attempt { get("/${kind(type)}/$tid/reviews", TmdbReviewPage.serializer()) } ?: return emptyList()
+        return p.results.take(6)
+    }
+
     /** Genre list for Explore ("movie" | "tv"), cached. */
     suspend fun genres(kind: String): List<Genre> {
         lock.withLock { genreCache[kind] }?.let { return it }
@@ -372,6 +495,87 @@ class TmdbClient(
             compareBy<TmdbImageSet.Logo>({ if (it.iso6391 == "en") 1 else 0 }, { it.voteAverage ?: 0.0 }, { it.width ?: 0 }),
         )
         return best?.let { TMDB_IMG + "w500" + it.filePath }
+    }
+
+    // MARK: People
+
+    /** Billed cast first, then creators, directors and writers. null = the request failed. */
+    suspend fun castAndCrew(id: String, type: String): List<CastMember>? {
+        val tid = tmdbIdentifier(id, type) ?: return null
+        val t = titlePeople(tid, type) ?: return null
+        val credits = if (type == "series") t.aggregateCredits else t.credits
+
+        // One entry per person, in the order first met, with every role they have.
+        val people = LinkedHashMap<Int, CastMember>()
+        fun add(c: TmdbCredit, role: String) {
+            val old = people[c.id]
+            if (old != null) {
+                if (role.isNotEmpty() && role !in old.role) {
+                    people[c.id] = old.copy(role = if (old.role.isEmpty()) role else old.role + ", " + role)
+                }
+            } else if (c.name != null) {
+                people[c.id] = CastMember(c.id, c.name, role, c.profilePath?.let { TMDB_IMG + "w185" + it })
+            }
+        }
+        for (c in credits?.cast.orEmpty().take(BILLED_CAST)) add(c, c.character ?: c.roles?.firstOrNull()?.character ?: "")
+        for (c in t.createdBy.orEmpty()) add(c, "Creator")
+        var crew = 0
+        for (c in credits?.crew.orEmpty()) {
+            if (crew >= SHOWN_CREW) break
+            val job = c.job ?: c.jobs?.firstOrNull()?.job ?: continue
+            if (job !in CREW_JOBS) continue
+            add(c, job)
+            crew++
+        }
+        return people.values.toList()
+    }
+
+    /** Everyone credited on one title, as ids only (see [CastIndex]). null = the request failed. */
+    suspend fun peopleIds(tmdb: Int, type: String): PeopleIds? {
+        val t = titlePeople(tmdb, type) ?: return null
+        val credits = if (type == "series") t.aggregateCredits else t.credits
+        val crew = credits?.crew.orEmpty().filter { (it.job ?: it.jobs?.firstOrNull()?.job) in CREW_JOBS }
+        return PeopleIds(
+            cast = credits?.cast.orEmpty().take(INDEXED_CAST).map { it.id },
+            crew = t.createdBy.orEmpty().map { it.id } + crew.map { it.id },
+        )
+    }
+
+    private suspend fun titlePeople(tmdb: Int, type: String): TmdbTitlePeople? {
+        // A show's plain credits are only its latest season's; the aggregate ones cover the whole run.
+        val append = if (type == "series") "aggregate_credits" else "credits"
+        return attempt {
+            get("/${kind(type)}/$tmdb", TmdbTitlePeople.serializer(), mapOf("append_to_response" to append))
+        }
+    }
+
+    /** A person and everything they are credited on, newest first, one entry per title. null = the request failed. */
+    suspend fun person(id: Int): PersonProfile? {
+        val p = attempt {
+            get("/person/$id", TmdbPerson.serializer(), mapOf("append_to_response" to "combined_credits"))
+        } ?: return null
+        val works = LinkedHashMap<String, PersonProfile.Work>()
+        for (a in p.combinedCredits?.cast.orEmpty() + p.combinedCredits?.crew.orEmpty()) {
+            if (a.adult == true) continue
+            val item = preview(a.toItem(), a.mediaType ?: "movie")
+            val part = a.character ?: a.job ?: ""
+            val old = works[item.id]
+            if (old == null) {
+                works[item.id] = PersonProfile.Work(item, part, a.releaseDate ?: a.firstAirDate ?: "")
+            } else if (part.isNotEmpty() && part !in old.role) {
+                works[item.id] = old.copy(role = if (old.role.isEmpty()) part else old.role + ", " + part)
+            }
+        }
+        return PersonProfile(
+            name = p.name,
+            department = p.knownForDepartment,
+            biography = p.biography,
+            birthday = p.birthday,
+            deathday = p.deathday,
+            birthplace = p.placeOfBirth,
+            photo = p.profilePath?.let { TMDB_IMG + "h632" + it },
+            works = works.values.sortedByDescending { it.date },
+        )
     }
 
     // MARK: Ids
@@ -498,8 +702,10 @@ class TmdbClient(
         val titles = p.results.filter { it.posterPath != null }.map { i ->
             ThemedTitle(preview(i, kind), (i.genreIds ?: emptyList()).mapNotNull { names[it] }.take(2))
         }
-        // TMDB items always carry their genres and language, so this never needs a lookup.
-        return titles.filter { rules.outcome(it.item) != ContentOutcome.Hide }
+        // Usually decided from what the list carries; Spanish, French and Portuguese films may need their country.
+        val classified = classify ?: return titles.filter { rules.outcome(it.item) != ContentOutcome.Hide }
+        val allowed = classified(titles.map { it.item }, rules).mapTo(HashSet()) { it.id }
+        return titles.filter { it.item.id in allowed }
     }
 
     // MARK: Keeping the permanent facts
