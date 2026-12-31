@@ -44,6 +44,8 @@ import com.mediahub.pear.theme.PearText
 import com.mediahub.pear.theme.PearTheme
 import com.mediahub.pear.theme.weight
 import com.mediahub.pear.todayIso
+import com.mediahub.pear.nav.rememberZoomSource
+import com.mediahub.pear.nav.zoomSource
 
 /*
  * A person's page inside Discover's preview (spec: `PersonView` in `CastViews.swift`).
@@ -138,9 +140,10 @@ private fun WorkPoster(work: PersonProfile.Work, onTitle: (MetaPreview) -> Unit,
     val env = LocalAppEnv.current
     val c = PearTheme.colors
     val anchor = remember { MenuAnchor() }
+    val zoom = rememberZoomSource(work.item.id, 12.dp)
     Column(
         Modifier.menuAnchor(anchor).discoverPress(
-            onClick = { onTitle(work.item) },
+            onClick = { zoom.open { onTitle(work.item) } },
             onMenu = {
                 val items = titleMenuItems(env, work.item, onDetails = { onWatch(work.item) })
                 env.shell.openContextMenu(ContextMenuRequest(anchor.rect(), items))
@@ -148,7 +151,7 @@ private fun WorkPoster(work: PersonProfile.Work, onTitle: (MetaPreview) -> Unit,
         ),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(c.fill)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).zoomSource(zoom).clip(RoundedCornerShape(12.dp)).background(c.fill)) {
             RemoteImage(ArtworkRotation.poster(work.item, 0), Modifier.fillMaxSize(), maxEdge = 400)
         }
         PearText(work.item.name, style = PearTheme.type.caption.weight(FontWeight.SemiBold), maxLines = 1)

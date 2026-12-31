@@ -35,7 +35,13 @@ import com.mediahub.pear.theme.PearTheme
 val LocalPageActive = compositionLocalOf { true }
 
 /** One page on a stack. [progress] is how far it has slid in: 0 off screen to the right, 1 fully shown. */
-class NavEntry<K : Any> internal constructor(val id: Long, val key: K, animateIn: Boolean) {
+class NavEntry<K : Any> internal constructor(
+    val id: Long,
+    val key: K,
+    animateIn: Boolean,
+    /** The card this page zoomed out of. Null for a page that slides. */
+    val zoom: ZoomSource? = null,
+) {
     var progress: Float by mutableFloatStateOf(if (animateIn) 0f else 1f)
         internal set
 
@@ -74,7 +80,8 @@ class NavController<K : Any>(root: K) {
     fun push(key: K, animate: Boolean = true) {
         // A page still sliding away is finished at once, so the new page animates over a settled stack.
         entries.removeAll { it.leaving }
-        entries.add(NavEntry(nextId++, key, animateIn = animate))
+        val zoom = PosterZoom.take()?.takeIf { animate }
+        entries.add(NavEntry(nextId++, key, animateIn = animate, zoom = zoom))
     }
 
     /** Go back one page. False (and nothing happens) at the root. */
@@ -105,8 +112,9 @@ private const val SCRIM_ALPHA = 0.30f
 
 /**
  * Shows [controller]'s stack. A pushed page slides in from the right over the one below, which drifts left and dims; a
- * pop plays it backwards. A page for which [instant] is true does not slide: it appears at once, nothing drifts or dims
- * beneath it, and on pop it fades out. Only the top page takes mouse and keyboard input.
+ * pop plays it backwards. A page opened from a poster zooms out of it instead, and back into it (see [zoomFrom]). A page
+ * for which [instant] is true does not slide: it appears at once, nothing drifts or dims beneath it, and on pop it fades
+ * out. Only the top page takes mouse and keyboard input.
  */
 @Composable
 fun <K : Any> NavHost(
@@ -126,19 +134,24 @@ fun <K : Any> NavHost(
                 val above: NavEntry<K>? = entries.getOrNull(index + 1)
                 val isInstant = instant(entry.key)
                 val aboveInstant = above != null && instant(above.key)
+                val zoom = entry.zoom
+                // Nothing drifts under an instant page or a zooming one.
+                val aboveStill = aboveInstant || above?.zoom != null
+                val spec = if (zoom != null) PearMotion.zoomSpec<Float>() else PearMotion.pushSpec<Float>()
+                if (zoom != null) HideZoomSource(zoom)
                 LaunchedEffect(entry.leaving) {
                     if (entry.leaving) {
                         if (isInstant) {
                             animate(entry.fade, 0f, animationSpec = tween(PearMotion.FAST, easing = PearMotion.standard)) { value, _ -> entry.fade = value }
                         } else {
-                            animate(entry.progress, 0f, animationSpec = PearMotion.pushSpec<Float>()) { value, _ -> entry.progress = value }
+                            animate(entry.progress, 0f, animationSpec = spec) { value, _ -> entry.progress = value }
                         }
                         controller.finishLeaving(entry)
                     } else if (entry.progress < 1f) {
                         if (isInstant) {
                             entry.progress = 1f
                         } else {
-                            animate(entry.progress, 1f, animationSpec = PearMotion.pushSpec<Float>()) { value, _ -> entry.progress = value }
+                            animate(entry.progress, 1f, animationSpec = spec) { value, _ -> entry.progress = value }
                         }
                     }
                 }
@@ -157,10 +170,11 @@ fun <K : Any> NavHost(
                                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                             }
                         }
+                        .then(if (zoom != null) Modifier.zoomFrom(zoom) { entry.progress } else Modifier)
                         .graphicsLayer {
-                            // Nothing slides over an instant page, so the page below neither drifts nor dims for it.
-                            val cover = if (aboveInstant) 0f else (above?.progress ?: 0f)
-                            translationX = if (isInstant) 0f else (1f - entry.progress) * widthPx - cover * widthPx * PARALLAX
+                            val drift = if (aboveStill) 0f else (above?.progress ?: 0f)
+                            val slide = if (isInstant || zoom != null) 0f else 1f - entry.progress
+                            translationX = slide * widthPx - drift * widthPx * PARALLAX
                             alpha = entry.fade
                         }
                         .drawWithContent {
@@ -182,7 +196,7 @@ fun <K : Any> NavHost(
 
 /** Swallows every pointer event, so a page under another one cannot be clicked or scrolled. */
 @Composable
-private fun InputBlocker(modifier: Modifier) {
+internal fun InputBlocker(modifier: Modifier) {
     Box(
         modifier.pointerInput(Unit) {
             awaitPointerEventScope {

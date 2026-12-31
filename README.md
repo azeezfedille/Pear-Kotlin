@@ -377,7 +377,7 @@ To run from source on another setup, the loader looks for libmpv in this order: 
 | | |
 |---|---|
 | Display name | Pear. |
-| Version | 0.0.5-Alpha (`pearVersion` in `gradle.properties`) |
+| Version | 0.1.5 (`pearVersion` in `gradle.properties`) |
 | Package | `com.mediahub.pear` |
 | Desktop | Windows 10 and 11, 64-bit |
 | Android | 8.0 (API 26) or newer, target API 36 |
@@ -387,11 +387,11 @@ To run from source on another setup, the loader looks for libmpv in this order: 
 
 The in-app update card reads the releases of the repo set as `updateRepo` in `gradle.properties` (currently `azizfedhil/media-beta`). To ship one:
 
-1. Push a tag named `desktop-v` followed by the version, such as `desktop-v0.0.6-Alpha`. CI builds that version, so there's no need to edit anything for it
+1. Push a tag named `desktop-v` followed by the version, such as `desktop-v0.1.6`. CI builds that version, so there's no need to edit anything for it
 2. CI publishes a GitHub release, marked as Latest, with `PearSetup.exe` and a `latest.json` manifest that carries the file's SHA-256
 3. The app reads `latest.json`, and offers the update to anyone on a lower version
 
-A release is newer than the pre-release of the same numbers (`0.0.6` is newer than `0.0.6-Alpha`). The installer itself carries only the numeric part, `MAJOR.MINOR.PATCH`, because Windows' version resource only takes numbers. The "-Alpha" part stays in the app.
+A release is newer than the pre-release of the same numbers (`0.1.6` is newer than `0.1.6-Alpha`). The installer itself carries only the numeric part, `MAJOR.MINOR.PATCH`, because Windows' version resource only takes numbers. A suffix such as "-Alpha" stays in the app.
 
 ## Code layout
 

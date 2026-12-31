@@ -35,13 +35,19 @@ import com.mediahub.pear.shell.PlatformCaps
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -53,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import com.mediahub.pear.epochMillis
 import com.mediahub.pear.history.EpisodeItem
 import com.mediahub.pear.localParts
+import com.mediahub.pear.model.DownloadRecord
+import com.mediahub.pear.model.DownloadState
 import com.mediahub.pear.net.RemoteImage
 import com.mediahub.pear.theme.PearIcon
 import com.mediahub.pear.theme.PearRadii
@@ -120,6 +128,8 @@ fun episodeAirsOn(airDate: String?): String? {
  *
  * [scale] grows the whole card in proportion (frame, padding, icons, type), so a 1.33 card looks 33% bigger rather
  * than being stretched. The phone layout uses 1.0.
+ *
+ * Films in a series use this card too ([isFilm]): "FILM 2" instead of "EPISODE 2", and release wording instead of airing.
  */
 @Composable
 fun EpisodeCard(
@@ -132,6 +142,11 @@ fun EpisodeCard(
     /** Opens the episode's menu beside the card: from a right click, or the "..." button. */
     onMenu: ((Rect) -> Unit)? = null,
     scale: Float = 1f,
+    isFilm: Boolean = false,
+    /** The film whose page you are on. */
+    isCurrent: Boolean = false,
+    /** Drives the download badge. null = not downloaded. */
+    download: DownloadRecord? = null,
 ) {
     fun d(v: Float): Dp = (v * scale).dp
     fun t(v: Float): TextUnit = (v * scale).sp
@@ -142,10 +157,27 @@ fun EpisodeCard(
     val stillHeight = cardHeight * 0.62f // ~181 dp at scale 1
     val radius = PearRadii.card * scale // 22 dp at scale 1
 
-    val upcoming = ep.isUpcoming()
+    // A film that is in the set but has no release date yet. (An episode without a date counts as aired.)
+    val unannounced = isFilm && ep.airDate.isNullOrEmpty()
+    // Not out yet: the artwork is greyed out and the card says when it comes out.
+    val upcoming = ep.isUpcoming() || unannounced
     val airsOn = if (upcoming) episodeAirsOn(ep.airDate) else null
     val freshness = if (!isWatched && !upcoming) episodeFreshness(ep.airDate) else null
     val runtimeText = formatEpisodeRuntime(ep.runtime)
+    val kicker = when {
+        !isFilm -> "EPISODE ${ep.id}"
+        isCurrent -> "FILM ${ep.id} · THIS ONE"
+        else -> "FILM ${ep.id}"
+    }
+    // The calendar line of something not out yet.
+    val releaseLine = when {
+        unannounced -> "Date to be announced"
+        airsOn != null -> if (isFilm) "Releases $airsOn" else "Airs on $airsOn"
+        else -> null
+    }
+    // The bottom line once it is out: the runtime, and for a film the release year before it.
+    val year = if (isFilm) ep.airDate?.takeIf { it.length >= 4 }?.take(4) else null
+    val facts = listOfNotNull(year, runtimeText).joinToString(" · ").ifEmpty { null }
 
     // Atmospheric tint derived from the artwork or title
     val atmosphericTint = remember(ep.image, ep.name) {
@@ -206,6 +238,7 @@ fun EpisodeCard(
                 maxEdge = 1000,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (isFilm && upcoming) Modifier.desaturated(0.1f) else Modifier)
                     .graphicsLayer {
                         if (upcoming) {
                             alpha = 0.50f
@@ -228,11 +261,12 @@ fun EpisodeCard(
                 },
         )
 
-        // Top-start Badges (Watched / UP NEXT)
-        Box(
+        // Top-start Badges (Watched / UP NEXT, and the download under it)
+        Column(
             Modifier
                 .align(Alignment.TopStart)
                 .padding(d(10f)),
+            verticalArrangement = Arrangement.spacedBy(d(10f)),
         ) {
             when {
                 isWatched -> {
@@ -267,6 +301,7 @@ fun EpisodeCard(
                     }
                 }
             }
+            download?.let { CardDownloadBadge(it, scale) }
         }
 
         // Top-end Rating Badge
@@ -309,7 +344,7 @@ fun EpisodeCard(
                 horizontalArrangement = Arrangement.spacedBy(d(6f)),
             ) {
                 PearText(
-                    text = "EPISODE ${ep.id}",
+                    text = kicker,
                     style = PearTheme.type.caption2.weight(FontWeight.SemiBold).copy(
                         fontSize = t(12f),
                         letterSpacing = t(0.8f),
@@ -352,16 +387,16 @@ fun EpisodeCard(
                 )
             }
 
-            // Footer info line: "Airs on <Date>" or Freshness + Runtime
+            // Footer info line: the release date of something not out yet, or Freshness + facts
             Box(Modifier.padding(top = d(4f))) {
-                if (airsOn != null) {
+                if (releaseLine != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(d(5f)),
                     ) {
                         PearIcon("calendar", size = d(14f), tint = Color.White.copy(alpha = 0.90f))
                         PearText(
-                            text = "Airs on $airsOn",
+                            text = releaseLine,
                             style = PearTheme.type.footnote.weight(FontWeight.SemiBold).copy(fontSize = t(14f)),
                             color = Color.White.copy(alpha = 0.90f),
                         )
@@ -373,13 +408,13 @@ fun EpisodeCard(
                     ) {
                         if (freshness != null) {
                             ShimmerText(
-                                text = freshness.text,
+                                text = if (isFilm && freshness == EpisodeFreshness.JustAired) "Just released" else freshness.text,
                                 symbol = "sparkles",
                                 color = Color(0xFFFF8C80),
                                 fontSize = t(14f),
                                 tracking = t(0f),
                             )
-                            if (runtimeText != null) {
+                            if (facts != null) {
                                 PearText(
                                     text = "·",
                                     color = Color.White.copy(alpha = 0.40f),
@@ -387,9 +422,11 @@ fun EpisodeCard(
                             }
                         }
 
-                        runtimeText?.let { rt ->
+                        // A film with nothing to say here still keeps the line's height.
+                        val line = facts ?: if (isFilm && freshness == null) " " else null
+                        line?.let {
                             PearText(
-                                text = rt,
+                                text = it,
                                 style = PearTheme.type.subheadline.weight(FontWeight.Medium).copy(fontSize = t(14f)),
                                 color = Color.White.copy(alpha = 0.85f),
                             )
@@ -415,6 +452,48 @@ fun EpisodeCard(
                     tint = Color.White.copy(alpha = 0.85f),
                 )
             }
+        }
+    }
+}
+
+/** Saved / saving state of a download. Solid accent once the file is on the device. */
+@Composable
+private fun CardDownloadBadge(record: DownloadRecord, scale: Float) {
+    fun d(v: Float): Dp = (v * scale).dp
+    val (symbol, label) = when (record.state) {
+        DownloadState.Done -> "arrow.down.circle.fill" to "Downloaded"
+        DownloadState.Downloading -> "arrow.down.circle" to "${(record.fraction * 100).toInt()}%"
+        DownloadState.Paused -> "pause.circle" to "Paused"
+        DownloadState.Queued -> "clock" to "Queued"
+        DownloadState.Failed -> "exclamationmark.triangle.fill" to "Failed"
+    }
+    val done = record.state == DownloadState.Done
+    val content = if (done) PearTheme.colors.onAccent else Color.White
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(PearRadii.pill))
+            .background(if (done) PearTheme.colors.accent else Color.Black.copy(alpha = 0.55f))
+            .padding(horizontal = d(8f), vertical = d(4f)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(d(4f)),
+    ) {
+        PearIcon(symbol, size = d(12f), tint = content)
+        PearText(
+            text = label,
+            style = PearTheme.type.caption2.weight(FontWeight.Bold).copy(fontSize = (11f * scale).sp),
+            color = content,
+        )
+    }
+}
+
+/** Draws the content with its colours toned down; 1 leaves them as they are, 0 is grey. */
+private fun Modifier.desaturated(saturation: Float): Modifier = drawWithCache {
+    val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) }) }
+    onDrawWithContent {
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(Rect(Offset.Zero, size), paint)
+            drawContent()
+            canvas.restore()
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.mediahub.pear.shell
 
+import androidx.compose.ui.input.key.Key
 import com.mediahub.pear.history.EpisodeItem
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -13,6 +14,8 @@ import com.mediahub.pear.model.CastMember
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.PlayRequest
 import com.mediahub.pear.nav.NavController
+import com.mediahub.pear.nav.PosterZoom
+import com.mediahub.pear.nav.ZoomSource
 
 sealed interface Route {
     data class Root(val tab: AppTab) : Route
@@ -79,6 +82,9 @@ class SourcePickerRequest(
  * title's page: [item]'s, or that of one reached from inside the preview.
  */
 class DiscoverPeekRequest(val item: MetaPreview, val onOpen: (MetaPreview) -> Unit) {
+    /** The card the preview zoomed out of, if it did. */
+    var zoom: ZoomSource? by mutableStateOf(null)
+
     /** The pages opened from inside the preview, the one showing last. */
     val pages = mutableStateListOf<DiscoverPeekPage>()
 }
@@ -94,7 +100,10 @@ sealed interface DiscoverPeekPage {
     class Person(val person: CastMember) : DiscoverPeekPage
 
     /** Another title's preview, opened from a person's credits. */
-    class Title(val item: MetaPreview) : DiscoverPeekPage
+    class Title(val item: MetaPreview) : DiscoverPeekPage {
+        /** The poster this page zooms out of. */
+        var zoom: ZoomSource? = null
+    }
 }
 
 class ShellState(initialTab: AppTab = AppTab.Home) {
@@ -117,6 +126,17 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
 
     /** Set by the Discover page while it exists: F5 and Ctrl+R ask it for a new mix. */
     var refreshDiscover: (() -> Unit)? = null
+
+    /** Set by the Library page while it exists: F5 and Ctrl+R sync it and look the calendar's dates up again. */
+    var refreshLibrary: (() -> Unit)? = null
+
+    /** Set while the Library shows the calendar: month keys, T and Escape. Returns true if it took the key. */
+    var calendarKeys: ((Key) -> Boolean)? = null
+
+    /** Whether anything is drawn over the page, so the page's own keys stay out of it. */
+    val overlayOpen: Boolean
+        get() = contextMenu != null || discoverFiltersOpen || discoverPeek != null || sourcePicker != null ||
+            playerLaunch != null || partySheetOpen || showProfiles || onboardingVisible
 
     /** Asked first when Escape is pressed. Returns true if it took the key (the player leaves full screen this way). */
     var escapeHook: (() -> Boolean)? = null
@@ -205,6 +225,7 @@ class ShellState(initialTab: AppTab = AppTab.Home) {
         private set
 
     fun openDiscoverPeek(request: DiscoverPeekRequest) {
+        request.zoom = PosterZoom.take()
         discoverPeek = request
     }
 

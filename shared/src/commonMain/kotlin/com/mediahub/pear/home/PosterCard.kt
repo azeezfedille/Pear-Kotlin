@@ -52,6 +52,8 @@ import com.mediahub.pear.theme.PearText
 import com.mediahub.pear.theme.PearTheme
 import com.mediahub.pear.theme.weight
 import androidx.compose.animation.core.animateFloatAsState
+import com.mediahub.pear.nav.rememberZoomSource
+import com.mediahub.pear.nav.zoomSource
 
 @Composable
 fun PosterCard(
@@ -82,6 +84,7 @@ fun PosterCard(
     val hoverModifier = if (hoverEffects) Modifier.hoverable(source).pointerHoverIcon(PointerIcon.Hand) else Modifier
     // A left click opens the title; a right click opens its menu beside the poster (the iOS long press).
     val anchor = remember { MenuAnchor() }
+    val zoom = rememberZoomSource(item.id, PearRadii.sm)
 
     // Desktop (wide) layout shows posters 50% bigger; grids get the same through their cell size.
     val wide = LocalWideLayout.current
@@ -92,7 +95,7 @@ fun PosterCard(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .menuAnchor(anchor)
             .then(hoverModifier)
-            .clickOrMenu(source, onClick = onClick, onMenu = {
+            .clickOrMenu(source, onClick = { zoom.open(onClick) }, onMenu = {
                 env.shell.openContextMenu(ContextMenuRequest(anchor.rect(), titleMenuItems(env, item, onDetails = onClick)))
             }),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -101,6 +104,7 @@ fun PosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .zoomSource(zoom)
                 .clip(RoundedCornerShape(PearRadii.sm))
                 .background(PearTheme.colors.fill),
         ) {

@@ -53,6 +53,8 @@ import com.mediahub.pear.theme.PearText
 import com.mediahub.pear.theme.PearTheme
 import com.mediahub.pear.theme.weight
 import kotlin.math.roundToInt
+import com.mediahub.pear.nav.rememberZoomSource
+import com.mediahub.pear.nav.zoomSource
 
 /** What a Discover card can do. [menu] gets the card's rectangle in the window, for the title menu to open beside. */
 class DiscoverCardActions(
@@ -95,6 +97,7 @@ fun DiscoverHeroCard(pick: DiscoverPick, caption: String, width: Dp, actions: Di
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val anchor = remember { MenuAnchor() }
+    val zoom = rememberZoomSource(item.id, 16.dp)
 
     Column(
         Modifier.width(width).menuAnchor(anchor).hoverable(source).discoverSurface(HeroShape, hovered).padding(12.dp),
@@ -102,12 +105,12 @@ fun DiscoverHeroCard(pick: DiscoverPick, caption: String, width: Dp, actions: Di
     ) {
         Column(
             Modifier.fillMaxWidth().discoverPress(
-                onClick = { actions.open(item) },
+                onClick = { zoom.open { actions.open(item) } },
                 onMenu = { actions.menu(item, anchor.rect()) },
             ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.fill)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).zoomSource(zoom).clip(RoundedCornerShape(16.dp)).background(c.fill)) {
                 RemoteImage(ArtworkRotation.detailBackdrop(item, 0), Modifier.fillMaxSize(), maxEdge = 780)
                 if (pick.why.isNotEmpty()) {
                     Box(
@@ -141,7 +144,7 @@ fun DiscoverHeroCard(pick: DiscoverPick, caption: String, width: Dp, actions: Di
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DiscoverButton("See it", { actions.open(item) }, Modifier.weight(1f), prominent = true)
+            DiscoverButton("See it", { zoom.open { actions.open(item) } }, Modifier.weight(1f), prominent = true)
             DiscoverButton("Not this one", { actions.dismiss(item.id) }, Modifier.weight(1f))
             Box(
                 Modifier.discoverPress({ actions.toggleSaved(item) })
@@ -159,6 +162,7 @@ fun DiscoverRowCard(item: MetaPreview, caption: String, actions: DiscoverCardAct
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val anchor = remember { MenuAnchor() }
+    val zoom = rememberZoomSource(item.id, 12.dp)
     // Which way the poster leans is fixed by the id, so a title always leans the same way.
     val tilt = remember(item.id) { if (item.id.encodeToByteArray().sumOf { it.toInt() and 0xFF } % 2 == 0) 2.5f else -2.5f }
 
@@ -169,7 +173,7 @@ fun DiscoverRowCard(item: MetaPreview, caption: String, actions: DiscoverCardAct
     ) {
         Row(
             Modifier.weight(1f).discoverPress(
-                onClick = { actions.open(item) },
+                onClick = { zoom.open { actions.open(item) } },
                 onMenu = { actions.menu(item, anchor.rect()) },
             ),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -177,7 +181,7 @@ fun DiscoverRowCard(item: MetaPreview, caption: String, actions: DiscoverCardAct
         ) {
             Box(
                 Modifier.width(84.dp).aspectRatio(2f / 3f).graphicsLayer { rotationZ = tilt }
-                    .clip(RoundedCornerShape(12.dp)).background(c.fill),
+                    .zoomSource(zoom).clip(RoundedCornerShape(12.dp)).background(c.fill),
             ) {
                 RemoteImage(ArtworkRotation.poster(item, 0), Modifier.fillMaxSize(), maxEdge = 400)
             }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** A LazyRow you can also scroll by holding the mouse button and dragging (desktop LazyRows only react to the wheel). */
@@ -47,6 +48,8 @@ fun DragLazyRow(
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
     /** Where the row is scrolled. Pass one to scroll it from outside. Placed before [content] so trailing-lambda calls still compile. */
     state: LazyListState = rememberLazyListState(),
+    /** For a row that opens part way along: count the drag from where it was first laid out, not from its start. */
+    foldFromArrival: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     // Rows on the wide Home feed tell the shell how far they've been dragged (it folds the sidebar and hero away).
@@ -54,9 +57,13 @@ fun DragLazyRow(
     if (feed != null) {
         val id = remember { Any() }
         LaunchedEffect(state) {
-            snapshotFlow {
-                state.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.index * it.size + state.firstVisibleItemScrollOffset } ?: 0
-            }.collect { feed.report(id, it.toFloat()) }
+            if (foldFromArrival) {
+                state.reportDragFromArrival { feed.report(id, it) }
+            } else {
+                snapshotFlow {
+                    state.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.index * it.size + state.firstVisibleItemScrollOffset } ?: 0
+                }.collect { feed.report(id, it.toFloat()) }
+            }
         }
         DisposableEffect(id) { onDispose { feed.forget(id) } }
     }
@@ -67,6 +74,30 @@ fun DragLazyRow(
         horizontalArrangement = horizontalArrangement,
         content = content,
     )
+}
+
+/**
+ * Reports how far, in pixels, the row has been dragged from where it was first laid out. A row at its end is pulled back
+ * by itself when it gets wider (a resize, or the poster folding away); that is not counted. All items must be one width.
+ */
+private suspend fun LazyListState.reportDragFromArrival(report: (Float) -> Unit) {
+    var arrival: Int? = null
+    var last = 0
+    var width = 0
+    snapshotFlow {
+        val info = layoutInfo
+        info.visibleItemsInfo.firstOrNull()?.let {
+            val position = firstVisibleItemIndex * (it.size + info.mainAxisItemSpacing) + firstVisibleItemScrollOffset
+            Triple(position, info.viewportSize.width, canScrollForward)
+        }
+    }.filterNotNull().collect { (position, viewport, canGoOn) ->
+        var from = arrival ?: position
+        if (arrival != null && viewport > width && position < last && !canGoOn) from += position - last
+        arrival = from
+        last = position
+        width = viewport
+        report(abs(position - from).toFloat())
+    }
 }
 
 /**

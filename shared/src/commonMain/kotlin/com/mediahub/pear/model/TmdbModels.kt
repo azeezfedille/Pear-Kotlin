@@ -33,6 +33,7 @@ internal class TmdbItem(
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("media_type") val mediaType: String? = null,
     @SerialName("vote_average") val voteAverage: Double? = null,
+    @SerialName("vote_count") val voteCount: Int? = null,
     @SerialName("genre_ids") val genreIds: List<Int>? = null,
     /** Where the title comes from (anime vs. other animation). Movie lists only carry the language. */
     @SerialName("original_language") val originalLanguage: String? = null,
@@ -41,6 +42,10 @@ internal class TmdbItem(
 
 @Serializable
 internal class TmdbPage(val results: List<TmdbItem>)
+
+/** `/collection/{id}`: a film series and its parts, in no particular order. */
+@Serializable
+internal class TmdbCollection(val name: String, val parts: List<TmdbItem>)
 
 @Serializable
 internal class TmdbFind(
@@ -219,7 +224,12 @@ data class TmdbDetails(
     // Long: a blockbuster's revenue is above 2^31.
     val budget: Long? = null,
     val revenue: Long? = null,
+    /** Films only: the series the film belongs to, if any. */
+    @SerialName("belongs_to_collection") val belongsToCollection: CollectionRef? = null,
 ) {
+    @Serializable
+    data class CollectionRef(val id: Int)
+
     @Serializable
     data class Named(val name: String)
 

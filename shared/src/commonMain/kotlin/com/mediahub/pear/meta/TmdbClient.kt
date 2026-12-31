@@ -15,6 +15,7 @@ import com.mediahub.pear.model.CastMember
 import com.mediahub.pear.model.DiscoverFilter
 import com.mediahub.pear.model.DiscoverSort
 import com.mediahub.pear.model.EpisodeInfo
+import com.mediahub.pear.model.Franchise
 import com.mediahub.pear.model.Genre
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.NetworkBadge
@@ -23,6 +24,7 @@ import com.mediahub.pear.model.RawArtwork
 import com.mediahub.pear.model.StreamingProvider
 import com.mediahub.pear.model.TMDB_IMG
 import com.mediahub.pear.model.ThemedTitle
+import com.mediahub.pear.model.TmdbCollection
 import com.mediahub.pear.model.TmdbDetails
 import com.mediahub.pear.model.TmdbExternalIds
 import com.mediahub.pear.model.TmdbFind
@@ -426,11 +428,15 @@ class TmdbClient(
     }
 
     /** Episodes of one season with still image, overview and TMDB rating. Empty when anything fails. */
-    suspend fun episodes(id: String, type: String, season: Int): List<EpisodeInfo> {
+    suspend fun episodes(id: String, type: String, season: Int): List<EpisodeInfo> =
+        episodesOrNull(id, type, season).orEmpty()
+
+    /** [episodes], but null when the lookup failed. [fresh] skips the season cache kept in memory. */
+    suspend fun episodesOrNull(id: String, type: String, season: Int, fresh: Boolean = false): List<EpisodeInfo>? {
         val key = "$id:$season"
-        lock.withLock { seasonCache[key] }?.let { return it }
-        val tid = attempt { tmdbId(id, type) } ?: return emptyList()
-        val s = attempt { get("/tv/$tid/season/$season", TmdbSeasonResponse.serializer()) } ?: return emptyList()
+        if (!fresh) lock.withLock { seasonCache[key] }?.let { return it }
+        val tid = attempt { tmdbId(id, type) } ?: return null
+        val s = attempt { get("/tv/$tid/season/$season", TmdbSeasonResponse.serializer()) } ?: return null
         lock.withLock { seasonCache[key] = s.episodes }
         return s.episodes
     }
@@ -495,6 +501,23 @@ class TmdbClient(
             compareBy<TmdbImageSet.Logo>({ if (it.iso6391 == "en") 1 else 0 }, { it.voteAverage ?: 0.0 }, { it.width ?: 0 }),
         )
         return best?.let { TMDB_IMG + "w500" + it.filePath }
+    }
+
+    // MARK: Franchises
+
+    /** The films of one TMDB collection in release order. null = the request failed. */
+    suspend fun franchise(id: Int): Franchise? {
+        val c = attempt { get("/collection/$id", TmdbCollection.serializer()) } ?: return null
+        // Release order, with films that have no date yet at the end.
+        val sorted = c.parts.sortedWith(
+            compareBy<TmdbItem>({ it.releaseDate.isNullOrEmpty() }, { it.releaseDate.orEmpty() }, { it.id }),
+        )
+        val films = sorted.mapIndexed { i, p ->
+            val date = p.releaseDate.orEmpty()
+            val item = preview(p, "movie").copy(releaseInfo = date.takeIf { it.isNotEmpty() }?.take(4))
+            Franchise.Film(tmdb = p.id, number = i + 1, item = item, date = date, rating = p.voteAverage, votes = p.voteCount)
+        }
+        return Franchise(c.name, films)
     }
 
     // MARK: People

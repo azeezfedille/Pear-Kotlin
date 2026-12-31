@@ -321,7 +321,17 @@ class WatchHistory(
 
     /** Clears the watched state without dropping the rest of the record. */
     fun unmarkWatched(id: String) {
-        val i = index(id) ?: return
+        val i = index(id)
+        if (i == null) {
+            // An older film may have moved to the archive (the list is capped), where it still counts as watched.
+            val a = archive.indexOfFirst { it.matches(id) }
+            if (a < 0 || !archive[a].isTitleWatched) return
+            var old = archive[a].copy(wS = 0, wE = 0, done = false)
+            if (old.isFinished) old = old.copy(position = 0.0)
+            archive = archive.toMutableList().also { it[a] = old }
+            persistArchive()
+            return
+        }
         var e = entries[i].copy(wS = 0, wE = 0, done = false, hS = null, hE = null)
         if (e.isFinished) e = e.copy(position = 0.0)
         replace(i, e)

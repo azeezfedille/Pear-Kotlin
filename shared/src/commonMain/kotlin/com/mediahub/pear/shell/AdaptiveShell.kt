@@ -1,5 +1,6 @@
 package com.mediahub.pear.shell
 
+import androidx.compose.ui.input.key.isMetaPressed
 import com.mediahub.pear.party.ui.PartySheetOverlay
 
 import androidx.compose.animation.AnimatedVisibility
@@ -69,6 +70,8 @@ import com.mediahub.pear.profile.ProfileSheetOverlay
 import com.mediahub.pear.theme.PearMotion
 import com.mediahub.pear.theme.PearTheme
 import com.mediahub.pear.theme.PearTransitions
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 
 @Composable
 fun AdaptiveShell(
@@ -231,12 +234,23 @@ fun AdaptiveShell(
 internal fun handleShellKey(event: KeyEvent, shell: ShellState): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     if (event.isAltPressed && event.key == Key.DirectionLeft) return shell.dismissOverlay() || shell.back()
+    val onRoot = shell.catalogue == null && !shell.currentNav().canGoBack
+    val libraryShown = shell.tab == AppTab.Library && onRoot
+    // Before Escape's own steps, so a picked day is let go of first.
+    val plain = !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
+    if (plain && libraryShown && !shell.overlayOpen && shell.calendarKeys?.invoke(event.key) == true) return true
     if (event.key == Key.Escape) {
         return shell.escape()
     }
     if (event.key == Key.F11) return shell.toggleWindowFullscreen?.invoke() == true
     val refreshKey = event.key == Key.F5 || (event.isCtrlPressed && event.key == Key.R)
-    val discoverShown = shell.tab == AppTab.Explore && shell.catalogue == null && !shell.currentNav().canGoBack
+    val discoverShown = shell.tab == AppTab.Explore && onRoot
+    if (refreshKey && libraryShown) {
+        shell.refreshLibrary?.let {
+            it()
+            return true
+        }
+    }
     if (refreshKey && discoverShown) {
         shell.refreshDiscover?.let {
             it()
@@ -367,8 +381,9 @@ private fun ShellOverlays(
     }
     AnimatedVisibility(
         visible = shell.discoverPeek != null,
-        enter = PearTransitions.overlayScrimIn,
-        exit = PearTransitions.overlayScrimOut,
+        // A zooming preview fades its own scrim, so the panel is not faded along with it.
+        enter = if (peek?.zoom != null) EnterTransition.None else PearTransitions.overlayScrimIn,
+        exit = if (peek?.zoom != null) ExitTransition.None else PearTransitions.overlayScrimOut,
     ) {
         peek?.let { DiscoverPeekOverlay(it, overlayScope, onDismiss = { shell.closeDiscoverPeek() }) }
     }

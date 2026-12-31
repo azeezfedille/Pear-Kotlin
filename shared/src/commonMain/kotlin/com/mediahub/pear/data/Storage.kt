@@ -1,5 +1,6 @@
 package com.mediahub.pear.data
 
+import com.mediahub.pear.library.ReleaseCalendar
 import com.mediahub.pear.p2p.P2PService
 import com.mediahub.pear.addons.AddonClient
 import com.mediahub.pear.addons.AddonStore
@@ -63,6 +64,8 @@ class AppData(
 
     val meta = MetaServices(network, storage.prefs, storage.secrets)
     val classifier = TitleClassifier.forTmdb(meta.tmdb, network.facts)
+    /** Release dates for the Library calendar. In memory only. */
+    val releaseCalendar = ReleaseCalendar(meta.tmdb)
 
     val mediaServers = MediaServerStore(storage.prefs, storage.secrets, network.http)
 
@@ -109,7 +112,7 @@ class AppData(
     )
 
     /** The UI thread's scope: the sync engine and the settings reloads run on it. */
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /**
      * Set by the app shell (App.kt): re-reads the theme after a synced setting changed it. The theme lives in the shell,

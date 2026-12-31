@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediahub.pear.data.AppData
 import com.mediahub.pear.explore.DiscoverModel
+import com.mediahub.pear.library.LibraryPageState
 import com.mediahub.pear.glass.GlassStore
 import com.mediahub.pear.net.Http
 import com.mediahub.pear.net.OfflineHttp
@@ -47,4 +48,7 @@ class AppEnv(
 ) {
     /** Discover's page state. Here rather than in the screen, which is rebuilt when the layout switches. */
     val discover = DiscoverModel(data)
+
+    /** The Library's chosen chip, and the calendar's month and day. */
+    val libraryPage = LibraryPageState()
 }

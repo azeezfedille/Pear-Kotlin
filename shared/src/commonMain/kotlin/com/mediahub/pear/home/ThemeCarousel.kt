@@ -53,6 +53,8 @@ import com.mediahub.pear.theme.weight
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.getValue
 import com.mediahub.pear.theme.PearMotion
+import com.mediahub.pear.nav.rememberZoomSource
+import com.mediahub.pear.nav.zoomSource
 
 @Composable
 fun ThemeCarousel(
@@ -91,10 +93,12 @@ private fun ThemeCard(item: ThemedTitle, onClick: () -> Unit, scale: Float = 1f)
     val hoverScale by animateFloatAsState(if (hovered) 1.02f else 1f, PearMotion.press<Float>())
     val env = LocalAppEnv.current
     val anchor = remember { MenuAnchor() }
+    val zoom = rememberZoomSource(item.item.id, PearRadii.card)
 
     Box(
         Modifier.width(width).aspectRatio(4f / 5f)
             .graphicsLayer { scaleX = hoverScale; scaleY = hoverScale }
+            .zoomSource(zoom)
             .clip(RoundedCornerShape(PearRadii.card))
             .background(PearTheme.colors.fill)
             .hoverable(source)
@@ -102,7 +106,7 @@ private fun ThemeCard(item: ThemedTitle, onClick: () -> Unit, scale: Float = 1f)
             .menuAnchor(anchor)
             .clickOrMenu(
                 source,
-                onClick = onClick,
+                onClick = { zoom.open(onClick) },
                 onMenu = {
                     env.shell.openContextMenu(ContextMenuRequest(anchor.rect(), titleMenuItems(env, item.item, onDetails = onClick)))
                 },

@@ -85,6 +85,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import com.mediahub.pear.nav.HideZoomSource
+import com.mediahub.pear.nav.InputBlocker
+import com.mediahub.pear.nav.PosterZoom
+import com.mediahub.pear.nav.zoomFrom
+import com.mediahub.pear.theme.PearMotion
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateListOf
 
 private val PANEL_WIDTH = 560.dp
 private val PANEL_MIN_HEIGHT = 640.dp
@@ -115,8 +127,16 @@ fun AnimatedVisibilityScope.DiscoverPeekOverlay(
     val swallow = remember { MutableInteractionSource() }
     val drag = if (wide) null else rememberSheetDrag(expandable = false, onDismiss = onDismiss)
 
+    val zoom = request.zoom
+    // 0 on the card, 1 open. AnimatedVisibility keeps the preview until this has run back.
+    val zoomed = transition.animateFloat(
+        transitionSpec = { if (request.zoom != null) PearMotion.zoomSpec() else tween(PearMotion.FAST) },
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
+    if (zoom != null) HideZoomSource(zoom)
+
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+        Modifier.fillMaxSize()
+            .drawBehind { drawRect(Color.Black.copy(alpha = 0.45f * if (request.zoom != null) zoomed.value else 1f)) }
             .clickable(interactionSource = outside, indication = null, onClick = onDismiss),
         contentAlignment = if (wide) Alignment.Center else Alignment.BottomCenter,
     ) {
@@ -132,22 +152,27 @@ fun AnimatedVisibilityScope.DiscoverPeekOverlay(
         } else {
             RoundedCornerShape(topStart = PearRadii.sheet, topEnd = PearRadii.sheet, bottomStart = 0.dp, bottomEnd = 0.dp)
         }
+        val motion = if (zoom != null) {
+            Modifier.zoomFrom(zoom, offsetY = { drag?.visualOffset ?: 0f }) { zoomed.value }
+                .then(if (drag != null && PlatformCaps.isTouchFirst) Modifier.nestedScroll(drag.nestedConnection) else Modifier)
+        } else {
+            Modifier.animateEnterExit(
+                enter = if (wide) PearTransitions.dialogIn else PearTransitions.sheetIn,
+                exit = if (wide) PearTransitions.dialogOut else PearTransitions.sheetOut,
+            ).then(if (drag != null) Modifier.pulledBy(drag) else Modifier)
+        }
         Box(
             size
-                .animateEnterExit(
-                    enter = if (wide) PearTransitions.dialogIn else PearTransitions.sheetIn,
-                    exit = if (wide) PearTransitions.dialogOut else PearTransitions.sheetOut,
-                )
-                .then(if (drag != null) Modifier.pulledBy(drag) else Modifier)
+                .then(motion)
                 .clickable(interactionSource = swallow, indication = null) {}
                 .clip(shape)
                 .background(c.surface),
         ) {
-            val watch: (MetaPreview) -> Unit = { onDismiss(); request.onOpen(it) }
+            val watch: (MetaPreview) -> Unit = { request.zoom = null; onDismiss(); request.onOpen(it) }
             // Another title starts from a blank sheet.
             key(request.item.id) { PeekPage(request.item, request, scope, onWatch = { watch(request.item) }) }
             // Pages opened from the preview, over it. Those underneath stay composed, so Back finds them as left.
-            request.pages.forEach { page -> key(page) { OpenedPage(page, request, scope, watch) } }
+            OpenedPages(request, scope, watch)
             if (drag != null) Grabber(drag)
         }
     }
@@ -175,6 +200,38 @@ private fun BoxScope.Grabber(drag: SheetDragState) {
     }
 }
 
+/** The pages opened from the preview. One that zoomed out of a poster stays until it has zoomed back into it. */
+@Composable
+private fun OpenedPages(request: DiscoverPeekRequest, scope: CoroutineScope, onWatch: (MetaPreview) -> Unit) {
+    val drawn = remember { mutableStateListOf<DiscoverPeekPage>() }
+    val live = request.pages.toList()
+    val leaving = drawn.filter { it !in live && (it as? DiscoverPeekPage.Title)?.zoom != null }
+    SideEffect {
+        for (page in live) if (page !in drawn) drawn.add(page)
+        drawn.removeAll { it !in live && (it as? DiscoverPeekPage.Title)?.zoom == null }
+    }
+    for (page in live + leaving) {
+        key(page) {
+            val zoom = (page as? DiscoverPeekPage.Title)?.zoom
+            if (zoom == null) {
+                OpenedPage(page, request, scope, onWatch)
+            } else {
+                val gone = page !in live
+                val progress = remember { Animatable(0f) }
+                LaunchedEffect(gone) {
+                    progress.animateTo(if (gone) 0f else 1f, PearMotion.zoomSpec())
+                    if (gone) drawn.remove(page)
+                }
+                HideZoomSource(zoom)
+                Box(Modifier.fillMaxSize().zoomFrom(zoom) { progress.value }) {
+                    OpenedPage(page, request, scope, onWatch)
+                    if (gone) InputBlocker(Modifier.matchParentSize())
+                }
+            }
+        }
+    }
+}
+
 /** One page opened from inside the preview. */
 @Composable
 private fun OpenedPage(
@@ -191,7 +248,7 @@ private fun OpenedPage(
         is DiscoverPeekPage.Person -> PersonPage(
             person = page.person,
             onBack = back,
-            onTitle = { request.pages.add(DiscoverPeekPage.Title(it)) },
+            onTitle = { title -> request.pages.add(DiscoverPeekPage.Title(title).also { it.zoom = PosterZoom.take() }) },
             onWatch = onWatch,
         )
         is DiscoverPeekPage.Title -> {

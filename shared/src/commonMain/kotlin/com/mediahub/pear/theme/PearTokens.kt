@@ -33,6 +33,7 @@ object PearMotion {
     const val BASE = 250 // fades, small moves
     const val SLOW = 400 // large surfaces
     const val PUSH = 350 // page push / pop
+    const val ZOOM = 420 // a page zooming out of its poster, and back
 
     /** Quick start, long soft landing: close to how iOS eases UI moves. */
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -43,6 +44,8 @@ object PearMotion {
     fun <T> snappy(durationMs: Int = BASE): FiniteAnimationSpec<T> = tween(durationMs, easing = standard)
 
     fun <T> pushSpec(): FiniteAnimationSpec<T> = tween(PUSH, easing = push)
+
+    fun <T> zoomSpec(): FiniteAnimationSpec<T> = tween(ZOOM, easing = push)
 
     /** Hover and press scale: a short spring with a little give, the desktop version of the iOS button press. */
     fun <T> press(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.75f, stiffness = 500f)

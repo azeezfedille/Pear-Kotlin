@@ -147,6 +147,9 @@ fun DetailScreen(
     var userChose by remember { mutableStateOf(false) }
     // The one-row episode list's scroll state: it brings the selected episode into view when a season arrives.
     val episodeListState = rememberLazyListState()
+    // The film series, if this film is in one. Held here so both layouts share what was loaded and where its row is.
+    val franchiseState = remember { FranchiseState() }
+    val collectionId = if (isSeries) null else details?.belongsToCollection?.id
 
     val isWatched = env.data.history.entry(item.id)?.isTitleWatched == true
     // Read from whichever library the profile uses: Simkl's lists, or this device's.
@@ -371,6 +374,17 @@ fun DetailScreen(
                                 )
                             }
 
+                            collectionId?.let { id ->
+                                FranchiseSection(
+                                    item = item,
+                                    imdbId = imdbId,
+                                    collectionId = id,
+                                    onPlay = { openSourcePicker() },
+                                    onSelectTitle = onSelectTitle,
+                                    state = franchiseState,
+                                )
+                            }
+
                             if (trailers.isNotEmpty()) {
                                 TrailersSection(trailers)
                             }
@@ -493,6 +507,17 @@ fun DetailScreen(
                             isEpisodeWatched = { epId ->
                                 env.data.history.isWatched(selectedSeason, epId, item.id)
                             },
+                        )
+                    }
+
+                    collectionId?.let { id ->
+                        FranchiseSection(
+                            item = item,
+                            imdbId = imdbId,
+                            collectionId = id,
+                            onPlay = { openSourcePicker() },
+                            onSelectTitle = onSelectTitle,
+                            state = franchiseState,
                         )
                     }
 
