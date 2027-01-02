@@ -48,6 +48,7 @@ import com.mediahub.pear.glass.rememberSheetDrag
 import com.mediahub.pear.model.Addon
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.PlayRequest
+import com.mediahub.pear.model.QualityFilter
 import com.mediahub.pear.model.StreamItem
 import com.mediahub.pear.preview.DevChip
 import com.mediahub.pear.shell.LocalAppEnv
@@ -80,6 +81,7 @@ fun SourceSheet(
     var loading by remember { mutableStateOf(true) }
     var selectedAddonFilter by remember { mutableStateOf<String?>(null) }
     val pinned = env.data.pinned.pin(imdbId)
+    val (quality, setQuality) = rememberQualityFilter()
     val owner = SourceOwner(imdbId, item, season, episode, episodeTitle, thumb, logo, runtime = null)
 
     LaunchedEffect(imdbId, season, episode) {
@@ -97,13 +99,16 @@ fun SourceSheet(
     GlassSheet(modifier.width(460.dp), drag = drag) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 PearText("Sources", style = PearTheme.type.headline)
                 val target = if (season != null && episode != null) "S$season · E$episode" else item.name
                 PearText(target, style = PearTheme.type.caption, color = PearTheme.colors.textSecondary)
+            }
+            if (streams.isNotEmpty()) {
+                QualityFilterMenu(streams.filter { selectedAddonFilter == null || it.first.id == selectedAddonFilter })
             }
             GlassButton(onClick = onClose, symbol = "xmark", size = 32.dp)
         }
@@ -140,7 +145,13 @@ fun SourceSheet(
                 }
             }
 
-            val filtered = streams.filter { selectedAddonFilter == null || it.first.id == selectedAddonFilter }
+            // The add-on filter first, then quality.
+            val picked = streams.filter { selectedAddonFilter == null || it.first.id == selectedAddonFilter }
+            val filtered = quality.apply(picked)
+            val hidden = picked.sumOf { it.second.size }
+            if (!loading && quality.isActive && hidden > 0 && filtered.isEmpty()) {
+                QualityHidesAll(hidden) { setQuality(QualityFilter()) }
+            }
             filtered.forEach { (addon, items) ->
                 if (items.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

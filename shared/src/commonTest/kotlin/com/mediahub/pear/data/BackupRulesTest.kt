@@ -9,7 +9,7 @@ class BackupRulesTest {
     @Test
     fun settingsKeysAreAlwaysAllowed() {
         // The 28 keys of SettingsBackup.swift, plus audio.lang, which only the desktop app writes (Batch 4.4a).
-        assertEquals(29, BackupRules.keys.size)
+        assertEquals(30, BackupRules.keys.size)
         assertTrue(BackupRules.isAllowed("tmdb.key", includeData = false))
         assertTrue(BackupRules.isAllowed("ui.accent", includeData = false))
     }

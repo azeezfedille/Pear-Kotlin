@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import com.mediahub.pear.model.Addon
 import com.mediahub.pear.player.AspectMode
 import com.mediahub.pear.model.StreamItem
+import com.mediahub.pear.detail.QualityFilterButton
+import com.mediahub.pear.detail.QualityFilterPanel
+import com.mediahub.pear.detail.rememberQualityFilter
+import com.mediahub.pear.model.QualityFilter
 import com.mediahub.pear.player.PlayerEngine
 import com.mediahub.pear.theme.PearIcon
 import com.mediahub.pear.theme.PearRadii
@@ -116,17 +120,45 @@ internal fun SourcesPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shown = sourceGroupsShown(groups, selectedAddonID)
+    val picked = sourceGroupsShown(groups, selectedAddonID)
+    val (quality, setQuality) = rememberQualityFilter()
+    val shown = quality.apply(picked)
     var menuOpen by remember { mutableStateOf(false) }
+    var qualityOpen by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier.fillMaxSize().padding(sidePanelPadding()), contentAlignment = Alignment.CenterEnd) {
         PlayerSurface(Modifier.width(LocalPlayerMetrics.current.panelWidthDp(360f).dp).heightIn(max = maxHeight), SurfaceKind.Card) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     PearText("Sources", style = PearTheme.type.title3.weight(FontWeight.SemiBold), color = Color.White)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The two filters shrink before the close button does.
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (groups.isNotEmpty()) {
+                            QualityFilterButton(
+                                quality,
+                                onClick = {
+                                    qualityOpen = !qualityOpen
+                                    menuOpen = false
+                                },
+                                modifier = Modifier.weight(1f, fill = false),
+                                onDark = true,
+                            )
+                        }
                         if (groups.size > 1) {
-                            AddonFilterButton(groups, selectedAddonID, menuOpen, onToggle = { menuOpen = !menuOpen })
+                            AddonFilterButton(
+                                groups,
+                                selectedAddonID,
+                                menuOpen,
+                                onToggle = {
+                                    menuOpen = !menuOpen
+                                    qualityOpen = false
+                                },
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
                         }
                         PlayerCircleButton("xmark", size = 34.dp, icon = 13.dp, onClick = onClose, contentDescription = "Close")
                     }
@@ -142,49 +174,79 @@ internal fun SourcesPanel(
                     )
                 }
 
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    if (loading && groups.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().padding(top = 30.dp), contentAlignment = Alignment.Center) {
-                            PlayerSpinner(diameter = 26.dp)
+                Box(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        if (loading && groups.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().padding(top = 30.dp), contentAlignment = Alignment.Center) {
+                                PlayerSpinner(diameter = 26.dp)
+                            }
                         }
-                    }
-                    if (loading && groups.isNotEmpty()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PlayerSpinner(diameter = 14.dp)
-                            PearText(
-                                "Checking more add-ons…",
-                                style = PearTheme.type.footnote,
-                                color = Color.White.copy(alpha = 0.6f),
-                            )
+                        if (loading && groups.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlayerSpinner(diameter = 14.dp)
+                                PearText(
+                                    "Checking more add-ons…",
+                                    style = PearTheme.type.footnote,
+                                    color = Color.White.copy(alpha = 0.6f),
+                                )
+                            }
                         }
-                    }
-                    shown.forEach { (addon, items) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        shown.forEach { (addon, items) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PearText(
+                                    addon.manifest.name.uppercase(),
+                                    style = PearTheme.type.caption.weight(FontWeight.Bold),
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    maxLines = 1,
+                                )
+                                items.forEach { stream ->
+                                    SourceRow(
+                                        stream = stream,
+                                        current = isCurrentSource(currentAddonID, currentSignature, addon, stream),
+                                        onClick = { onSelect(addon, stream) },
+                                    )
+                                }
+                            }
+                        }
+                        if (!loading && groups.isEmpty()) {
                             PearText(
-                                addon.manifest.name.uppercase(),
-                                style = PearTheme.type.caption.weight(FontWeight.Bold),
-                                color = Color.White.copy(alpha = 0.6f),
-                                maxLines = 1,
+                                "No playable sources found for this title.",
+                                style = PearTheme.type.subheadline,
+                                color = Color.White.copy(alpha = 0.7f),
                             )
-                            items.forEach { stream ->
-                                SourceRow(
-                                    stream = stream,
-                                    current = isCurrentSource(currentAddonID, currentSignature, addon, stream),
-                                    onClick = { onSelect(addon, stream) },
+                        } else if (!loading && shown.isEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PearText(
+                                    "No sources match the quality filter.",
+                                    style = PearTheme.type.subheadline,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                )
+                                PearText(
+                                    "Clear filter",
+                                    style = PearTheme.type.subheadline.weight(FontWeight.SemiBold),
+                                    color = PearTheme.colors.accent,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { setQuality(QualityFilter()) },
                                 )
                             }
                         }
                     }
-                    if (!loading && groups.isEmpty()) {
-                        PearText(
-                            "No playable sources found for this title.",
-                            style = PearTheme.type.subheadline,
-                            color = Color.White.copy(alpha = 0.7f),
+                    // Floats over the list, and a click anywhere else on the list closes it.
+                    if (qualityOpen) {
+                        Box(
+                            Modifier.matchParentSize().clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { qualityOpen = false },
                         )
+                        QualityFilterPanel(picked, quality, setQuality, onDark = true, modifier = Modifier.align(Alignment.TopEnd))
                     }
                 }
             }
@@ -199,13 +261,14 @@ private fun AddonFilterButton(
     selectedAddonID: String?,
     open: Boolean,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val name = groups.firstOrNull { it.first.id == selectedAddonID }?.let { it.first.manifest.name } ?: "All add-ons"
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val fill by animateColorAsState(Color.White.copy(alpha = if (open || hovered) 0.22f else 0.14f), PearMotion.snappy<Color>(PearMotion.FAST))
     Row(
-        Modifier.clip(RoundedCornerShape(PearRadii.pill))
+        modifier.clip(RoundedCornerShape(PearRadii.pill))
             .background(fill)
             .hoverable(source)
             .pointerHoverIcon(PointerIcon.Hand)
@@ -214,7 +277,7 @@ private fun AddonFilterButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        PearText(name, style = PearTheme.type.footnote.weight(FontWeight.SemiBold), color = Color.White, maxLines = 1, modifier = Modifier.widthIn(max = 170.dp))
+        PearText(name, style = PearTheme.type.footnote.weight(FontWeight.SemiBold), color = Color.White, maxLines = 1, modifier = Modifier.weight(1f, fill = false).widthIn(max = 170.dp))
         PearIcon("chevron.up.chevron.down", size = 11.dp, tint = Color.White)
     }
 }

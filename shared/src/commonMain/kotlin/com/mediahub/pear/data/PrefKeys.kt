@@ -40,6 +40,8 @@ object PrefKeys {
     /** First-launch setup: `pending` or `done` (see `onboarding/OnboardingState.kt`). Not in backups: a restore marks it done. */
     const val ONBOARDING_STATE = "onboarding.state"
     const val PINNED_SOURCES = "pinned.sources"
+    /** The quality filter of the source lists (see `QualityPrefs`). */
+    const val SOURCES_QUALITY = "sources.quality"
     /** The download index (JSON): every download, finished or not. Per device, not per profile. */
     const val DOWNLOADS = "downloads.records"
     const val ARTWORK_PINNED = "artwork.pinned"
@@ -157,6 +159,7 @@ object BackupRules {
         PrefKeys.PLAYER_PILL_ORDER, PrefKeys.SKIP_ENABLED, PrefKeys.SKIP_FALLBACK_SECONDS, PrefKeys.SUB_LANG,
         PrefKeys.SUB_STYLE, PrefKeys.AUDIO_LANG, PrefKeys.SUBS_ONLINE, PrefKeys.SUBS_BASE_URL, PrefKeys.LIBRARY_COLLAPSED,
         PrefKeys.PROFILES_LIST, PrefKeys.PROFILES_ACTIVE, PrefKeys.PINNED_SOURCES, PrefKeys.ARTWORK_PINNED,
+        PrefKeys.SOURCES_QUALITY,
     )
 
     /** Per-profile settings: always included. */

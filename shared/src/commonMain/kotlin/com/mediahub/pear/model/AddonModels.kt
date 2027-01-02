@@ -188,6 +188,9 @@ data class StreamItem(
 
     val requestHeaders: Map<String, String> get() = behaviorHints?.proxyRequestHeaders ?: emptyMap()
 
+    /** Picture size and HDR, read off the text once: source lists are filtered again on every redraw. */
+    val traits: StreamTraits by lazy { StreamTraits.of(this) }
+
     /** The file's size in bytes: the add-on's hint when it gives one, else the size its description or title names. */
     val sizeBytes: Long? get() = behaviorHints?.videoSize ?: StreamSize.parse(description) ?: StreamSize.parse(title)
 

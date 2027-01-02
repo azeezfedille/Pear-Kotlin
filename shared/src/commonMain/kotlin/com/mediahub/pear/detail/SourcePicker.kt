@@ -59,6 +59,7 @@ import com.mediahub.pear.meta.MdbRating
 import com.mediahub.pear.model.Addon
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.PlayRequest
+import com.mediahub.pear.model.QualityFilter
 import com.mediahub.pear.model.StreamItem
 import com.mediahub.pear.model.StreamSize
 import com.mediahub.pear.model.downloadUrl
@@ -403,12 +404,17 @@ private fun SourcesPane(
     val env = LocalAppEnv.current
     val p2pReady by env.data.p2p.canStream.collectAsState()
     val p2pOn by env.data.p2p.enabled.collectAsState()
+    val (quality, setQuality) = rememberQualityFilter()
+    // [shown] has the add-on filter; quality narrows it further.
+    val visible = quality.apply(shown)
+    val picked = shown.sumOf { it.second.size }
     Column(modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 PearText("Sources", style = PearTheme.type.title3.weight(FontWeight.Bold))
                 PearText("$total found", style = PearTheme.type.caption, color = PearTheme.colors.textSecondary)
             }
+            if (ordered.isNotEmpty()) QualityFilterMenu(shown)
             GlassButton(onClick = onClose, symbol = "xmark", size = 36.dp)
         }
         Row(
@@ -431,21 +437,24 @@ private fun SourcesPane(
         failed.forEach { addon -> FailedAddonRow(addon, onReload = { onReload(addon) }) }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
-                shown.isEmpty() && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                visible.isEmpty() && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     PearText("Finding sources…", style = PearTheme.type.subheadline, color = PearTheme.colors.textSecondary)
                 }
-                shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                shown.isEmpty() || (quality.isActive && picked == 0) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     PearText(
                         if (failed.isEmpty()) "No playable sources found for this title." else "No sources found yet. Reload the add-on above to try again.",
                         style = PearTheme.type.subheadline,
                         color = PearTheme.colors.textSecondary,
                     )
                 }
+                quality.isActive && picked > 0 && visible.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    QualityHidesAll(picked) { setQuality(QualityFilter()) }
+                }
                 else -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    shown.forEach { (addon, items) ->
+                    visible.forEach { (addon, items) ->
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PearText(
                                 addon.manifest.name.uppercase(),
