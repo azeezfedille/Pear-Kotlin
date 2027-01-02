@@ -40,6 +40,7 @@ import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.net.RemoteImage
 import com.mediahub.pear.shell.DragLazyRow
 import com.mediahub.pear.shell.LocalAppEnv
+import com.mediahub.pear.shell.LocalBottomInset
 import com.mediahub.pear.shell.LocalWideLayout
 import com.mediahub.pear.shell.PearCircleButton
 import com.mediahub.pear.theme.PearIcon
@@ -111,20 +112,23 @@ private fun stripHeight(withNotes: Boolean): Dp {
     }
 }
 
-/** Everyone, as a grid over the preview. */
+/** Everyone, as a grid: over the preview, or as its own page when [fullPage]. */
 @Composable
 internal fun CastGridPage(
     item: MetaPreview,
     people: List<CastMember>,
     onBack: () -> Unit,
     onPerson: (CastMember) -> Unit,
+    fullPage: Boolean = false,
 ) {
     val notes = rememberSeenNotes(item, people)
-    PeekSubPage("Cast & Crew", onBack) {
+    // A page of its own scrolls on under the compact tab bar, so its last row needs room above it.
+    val bottomInset = if (fullPage) LocalBottomInset.current else 0.dp
+    PeekSubPage("Cast & Crew", onBack, fullPage) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(CIRCLE_WIDTH),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + bottomInset),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -137,20 +141,20 @@ internal fun CastGridPage(
 
 /**
  * A page opened from inside the preview. It is drawn over what was there, which stays composed, so going back finds
- * it as it was left.
+ * it as it was left. With [fullPage] it is a page on the navigation stack instead, on the page's own background.
  */
 @Composable
-internal fun PeekSubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun PeekSubPage(title: String, onBack: () -> Unit, fullPage: Boolean = false, content: @Composable () -> Unit) {
     // Takes every click that misses a control, so none reaches the page underneath.
     val swallow = remember { MutableInteractionSource() }
     Column(
-        Modifier.fillMaxSize().background(PearTheme.colors.surface)
+        Modifier.fillMaxSize().background(if (fullPage) PearTheme.colors.background else PearTheme.colors.surface)
             .clickable(interactionSource = swallow, indication = null) {},
     ) {
         Row(
-            // A narrow window has the sheet's grabber across the top.
+            // In a narrow window the preview has the sheet's grabber across the top.
             Modifier.fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = if (LocalWideLayout.current) 16.dp else 28.dp, bottom = 4.dp),
+                .padding(start = 16.dp, end = 16.dp, top = if (fullPage || LocalWideLayout.current) 16.dp else 28.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

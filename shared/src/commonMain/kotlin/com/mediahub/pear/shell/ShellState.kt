@@ -26,6 +26,12 @@ sealed interface Route {
     }
     data class Demo(val depth: Int) : Route
     data class Detail(val item: MetaPreview, val startSeason: Int? = null, val startEpisode: Int? = null) : Route
+
+    /** Everyone in the cast and crew of [item], opened from its page. */
+    data class Cast(val item: MetaPreview, val people: List<CastMember>) : Route
+
+    /** Someone's profile and credits, opened from a title's page or its cast grid. */
+    data class Person(val person: CastMember) : Route
     data class Player(val request: PlayRequest) : Route
     data object ProfileDetail : Route
     data object ContentSettings : Route

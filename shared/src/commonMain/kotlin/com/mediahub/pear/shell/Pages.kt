@@ -28,7 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mediahub.pear.detail.DetailScreen
 import com.mediahub.pear.downloads.DownloadsScreen
+import com.mediahub.pear.explore.CastGridPage
 import com.mediahub.pear.explore.ExploreScreen
+import com.mediahub.pear.explore.PersonPage
 import com.mediahub.pear.glass.GlassScene
 import com.mediahub.pear.glass.GlassTopBar
 import com.mediahub.pear.history.ContinueWatchingScreen
@@ -144,9 +146,25 @@ private fun RouteBody(route: Route, nav: NavController<Route>) {
             startEpisode = route.startEpisode,
             onBack = { nav.pop() },
             onSelectTitle = { item -> nav.push(Route.Detail(item)) },
+            onShowCast = { people -> nav.push(Route.Cast(route.item, people)) },
+            onSelectPerson = { person -> nav.push(Route.Person(person)) },
             onPlay = { request ->
                 env.shell.launchPlayer(request.forPartyRoom(env.data.party), nav)
             },
+        )
+        is Route.Cast -> CastGridPage(
+            item = route.item,
+            people = route.people,
+            onBack = { nav.pop() },
+            onPerson = { person -> nav.push(Route.Person(person)) },
+            fullPage = true,
+        )
+        is Route.Person -> PersonPage(
+            person = route.person,
+            onBack = { nav.pop() },
+            onTitle = { item -> nav.push(Route.Detail(item)) },
+            onWatch = { item -> nav.push(Route.Detail(item)) },
+            fullPage = true,
         )
         is Route.Player -> PlayerScreen(request = route.request, onBack = { nav.pop() })
         Route.ProfileDetail -> ProfileDetailScreen(

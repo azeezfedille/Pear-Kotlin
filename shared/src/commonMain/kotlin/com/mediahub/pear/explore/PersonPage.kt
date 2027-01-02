@@ -36,6 +36,7 @@ import com.mediahub.pear.player.ui.PlayerInfoRules
 import com.mediahub.pear.player.ui.PlayerSpinner
 import com.mediahub.pear.shell.ContextMenuRequest
 import com.mediahub.pear.shell.LocalAppEnv
+import com.mediahub.pear.shell.LocalBottomInset
 import com.mediahub.pear.shell.MenuAnchor
 import com.mediahub.pear.shell.SegmentedControl
 import com.mediahub.pear.shell.menuAnchor
@@ -48,7 +49,7 @@ import com.mediahub.pear.nav.rememberZoomSource
 import com.mediahub.pear.nav.zoomSource
 
 /*
- * A person's page inside Discover's preview (spec: `PersonView` in `CastViews.swift`).
+ * A person's page, inside Discover's preview or opened from a title's page (spec: `PersonView` in `CastViews.swift`).
  */
 
 /** The filter's segments, each with the title type it keeps (null keeps everything). */
@@ -61,6 +62,7 @@ internal fun PersonPage(
     onBack: () -> Unit,
     onTitle: (MetaPreview) -> Unit,
     onWatch: (MetaPreview) -> Unit,
+    fullPage: Boolean = false,
 ) {
     val data = LocalAppEnv.current.data
     var profile by remember { mutableStateOf<PersonProfile?>(null) }
@@ -83,11 +85,13 @@ internal fun PersonPage(
         if (wanted == null) works else works.filter { it.item.type == wanted }
     }
 
-    PeekSubPage(person.name, onBack) {
+    // A page of its own scrolls on under the compact tab bar, so its last row needs room above it.
+    val bottomInset = if (fullPage) LocalBottomInset.current else 0.dp
+    PeekSubPage(person.name, onBack, fullPage) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(100.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + bottomInset),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

@@ -53,6 +53,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mediahub.pear.data.PrefKeys
+import com.mediahub.pear.explore.CastSection
+import com.mediahub.pear.explore.rememberSeenNotes
 import com.mediahub.pear.glass.GlassButton
 import com.mediahub.pear.history.EpisodeItem
 import com.mediahub.pear.history.UpNext
@@ -63,6 +65,7 @@ import com.mediahub.pear.home.CatalogRowView
 import com.mediahub.pear.home.heroAmbientFor
 import com.mediahub.pear.log.PearLog
 import com.mediahub.pear.meta.MdbRating
+import com.mediahub.pear.model.CastMember
 import com.mediahub.pear.model.CatalogRow
 import com.mediahub.pear.model.MetaPreview
 import com.mediahub.pear.model.PlayRequest
@@ -126,6 +129,8 @@ fun DetailScreen(
     startEpisode: Int? = null,
     onBack: () -> Unit,
     onSelectTitle: (MetaPreview) -> Unit,
+    onShowCast: (List<CastMember>) -> Unit,
+    onSelectPerson: (CastMember) -> Unit,
     onPlay: (PlayRequest) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -280,6 +285,11 @@ fun DetailScreen(
         }
     }
 
+    // On its own, so the cast shows as soon as it arrives.
+    var people by remember { mutableStateOf<List<CastMember>>(emptyList()) }
+    LaunchedEffect(item.id) { people = env.data.meta.tmdb.castAndCrew(item.id, item.type).orEmpty() }
+    val castNotes = rememberSeenNotes(item, people)
+
     // Arrival only. When a season's episodes come in, the one-row list brings the selected episode into view, once and without
     // animation. Keyed on the list itself: keying on the season would scroll the previous season's list before the new one is
     // in, and an emptiness check would miss a season change made while a list is already showing. The guard keeps a season the
@@ -388,6 +398,8 @@ fun DetailScreen(
                             if (trailers.isNotEmpty()) {
                                 TrailersSection(trailers)
                             }
+
+                            CastSection(people, castNotes, onAll = { onShowCast(people) }, onPerson = onSelectPerson)
 
                             if (similar.isNotEmpty()) {
                                 CatalogRowView(
@@ -524,6 +536,8 @@ fun DetailScreen(
                     if (trailers.isNotEmpty()) {
                         TrailersSection(trailers)
                     }
+
+                    CastSection(people, castNotes, onAll = { onShowCast(people) }, onPerson = onSelectPerson)
 
                     if (similar.isNotEmpty()) {
                         CatalogRowView(
